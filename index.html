@@ -39,7 +39,16 @@
       line-height: 1.5;
       font-size: .95rem;
     }
+    .note {
+      margin-top: 1.25rem;
+      padding-top: 1rem;
+      border-top: 1px solid #1a2632;
+      font-size: .82rem;
+      color: #94a3b8;
+    }
     a.repo {
+      display: inline-block;
+      margin-top: .75rem;
       color: #94a3b8;
       font-size: .82rem;
     }
@@ -47,10 +56,14 @@
 </head>
 <body>
   <div class="card">
-    <h1>Swarm+ for AxeOS</h1>
-    <p>Drag the red button below onto your browser's bookmarks bar, then click it while viewing any Bitaxe or NerdQAxe <strong>Swarm</strong> page.</p>
+    <h1>AxeOS Swarm+</h1>
+    <p>Drag the red button below onto your browser's bookmarks bar, then click it while viewing any <strong>AxeOS Swarm</strong> page.</p>
     <a id="bm" class="bm" href="#">AxeOS Swarm+</a>
     <p id="status" style="font-size:.82rem">Loading AxeOS-Swarm-Plus.js…</p>
+    <div class="note">
+      <strong>Tested Browsers:</strong> Chrome, Firefox, and Safari.<br>
+      <strong>Safari users:</strong> Enable <em>Safari → Settings → Advanced → Show features for web developers</em>, then check <em>Develop → Allow JavaScript from Smart Search Field</em> in the menu bar.
+    </div>
     <a class="repo" href="https://github.com/metaprinter/AxeOS-Swarm-Plus">View on GitHub</a>
   </div>
   <script>
@@ -59,7 +72,7 @@
       .then(code => {
         const trimmed = code.trim();
         document.getElementById('bm').href = trimmed.startsWith('javascript:') ? trimmed : 'javascript:' + trimmed;
-        document.getElementById('status').textContent = 'Ready — drag the AxeOs Swarm+ button above to your bookmarks bar.';
+        document.getElementById('status').textContent = 'Ready: drag the AxeOS Swarm+ button above to your bookmarks bar.';
       })
       .catch(() => {
         document.getElementById('status').textContent = 'Could not load AxeOS-Swarm-Plus.js.';
