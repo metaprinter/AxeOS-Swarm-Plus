@@ -52,8 +52,12 @@ Click any of the three added column headers (**Cooling**, **Efficiency & Tuning*
 
 ## Installation
 
-1. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
-2. Name it **`AxeOS Swarm+`**.
-3. Copy the entire `javascript:...` snippet into the URL field and click SAVE
-4. Navigate to your swarm page and click the AxeOS Swarm+ bookmark. Done. 
-5. Report any issues here. 
+### Option A: Drag to Bookmarks Bar (Easiest)
+1. Open the **[AxeOs Swarm+ Installer Page](https://metaprinter.github.io/AxeOS-Swarm-Plus/)**.
+2. Drag the red **`AxeOS Swarm+`** button onto your browser's bookmarks bar.
+
+### Option B: Manual Copy-Paste
+1. Open **[AxeOS-Swarm-Plus.js](./AxeOS-Swarm-Plus.js)** (or the [raw file](https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/AxeOS-Swarm-Plus.js)).
+2. Click the **Copy raw file** icon in the top-right corner of the code viewer.
+3. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
+4. Name it **`AxeOS Swarm+`** and paste the copied code into the **URL** field.
