@@ -78,4 +78,12 @@ Tested in **Chrome**, **Firefox**, and **Safari**.
 
 1. Navigate to any **AxeOS Swarm** page on your local network (e.g., `http://192.168.1.100/#/swarm`) and ensure **List View** is active.
 2. Click the **`AxeOS Swarm+`** bookmark.
-3. Click the **`$0.15 /kWh`** pill in the command bar and press **Enter** to save your local electricity rate in your browser. 4. Hover over any **Best/Worst** superlative card to inspect the underlying formula and values, or hover over any row's **Efficiency & Tuning** cell for Vcore droop, input rail voltage, ESP32 free heap, and Stratum pool details. 5. **Performance Tip:** Host the Swarm tab from a lower-load single-chip unit rather than a heavily overclocked multi-chip unit so the ESP32 web server has plenty of free socket headroom.  ---  ## Privacy & Security  * **100\% Read-Only:** Only sends standard HTTP `GET` requests to `/api/system/info` on your local LAN IPs and one `GET` request to `mempool.space` for current Bitcoin network difficulty. It never sends `POST`/`PATCH` configuration commands or triggers device actions. * **No External Tracking:** No analytics, cookies, or third-party scripts; your custom `$/kWh` rate stays strictly in your browser's `localStorage`.
+3. Click the **`$0.15 /kWh`** pill in the command bar and press **Enter** to save your local electricity rate in your browser.
+4. Hover over any **Best/Worst** superlative card to inspect the underlying formula and values, or hover over any row's **Efficiency & Tuning** cell for Vcore droop, input rail voltage, ESP32 free heap, and Stratum pool details.
+5. **Performance Tip:** Host the Swarm tab from a lower-load single-chip miner rather than a heavily overclocked multi-chip miner so the ESP32 web server has plenty of free socket headroom.
+
+---
+
+## Privacy & Security  
+* **100\% Read-Only:** Only sends standard HTTP `GET` requests to `/api/system/info` on your local LAN IPs and one `GET` request to `mempool.space` for current Bitcoin network difficulty. This bookmarklet never sends `POST`/`PATCH` configuration commands or triggers device actions.
+* **No External Tracking:** No analytics, cookies, or third-party scripts; your custom `$/kWh` rate stays strictly in your browser's `localStorage`.
