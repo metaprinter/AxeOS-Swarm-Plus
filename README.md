@@ -1,6 +1,6 @@
-# Swarm+ — AxeOS Swarm Dashboard Enhancer
+# AxeOS Swarm+ — Swarm Dashboard Enhancer
 
-**Swarm+** is a zero-install, 100% read-only JavaScript bookmarklet that upgrades the stock **AxeOS Swarm** (`/#/swarm`) page for **Bitaxe** and **NerdQAxe** fleets with real-time efficiency, thermal headroom, Wi-Fi/Stratum diagnostics, solo block odds, transparent hover tooltips, and a compact single-screen layout.
+**AxeOS Swarm+** is a zero-install, 100% read-only JavaScript bookmarklet that upgrades the stock **AxeOS Swarm** (`/#/swarm`) page with real-time efficiency, thermal headroom, Wi-Fi/Stratum diagnostics, solo block odds, transparent hover tooltips, and a compact single-screen layout.
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### 1. Compact Command Bar & Clean Layout
 * **Single-Screen Density:** Moves the `Swarm` title into the top navigation bar, restyles the four summary cards to match the command bar, and hides the left sidebar, filter/view bar, bottom scan bar, and per-row action buttons (`Edit`, `Pause`, `Restart`, `Identify`, `Remove`).
-* **On-Demand Control Restore:** Click **Show Controls** in the top-right corner of the Swarm+ bar at any time to restore all native AxeOS navigation and row action buttons.
+* **On-Demand Control Restore:** Click **Show Controls** in the top-right corner of the AxeOS Swarm+ bar at any time to restore all native AxeOS navigation and row action buttons.
 * **Fleet Efficiency (`J/TH`):** Live aggregate power efficiency (`Total Watts ÷ Total TH/s`).
 * **Energy & Thermal Output:** Displays daily power consumption (`kWh/d`), estimated daily electricity cost (`$/d` with an inline editable `$/kWh` input saved to `localStorage`), and heat output in `BTU/h` (`Watts × 3.412`).
 * **Solo Block Lottery Odds:** Fetches live Bitcoin network difficulty from `mempool.space` to compare your fleet's highest `Best Diff` against current block difficulty and calculate annual solo block probability (`1 - e⁻λ`) and mean time to block (`once in every N years`).
@@ -20,11 +20,11 @@ A 4×2 grid below the command bar ranks your active miners across four categorie
 | :--- | :--- | :--- | :--- |
 | **Efficiency** | ⚡ **Best Eff** | 🐢 **Worst Eff** | `Power (W) ÷ Hashrate (TH/s)`. Ignores units booted within the last 3 minutes while still flagging settled miners hashing at `0 TH/s`. |
 | **Session Luck** | 🍀 **Best Luck** | 🎲 **Worst Luck** | `Best Session Diff ÷ Expected Session Diff`, where `Expected = (Hashrate × Session Uptime) ÷ 2³²`. Excludes units with `< 1 hr` uptime. |
-| **Cooling** | ❄️ **Best Cool** | 🔥 **Worst Cool** | `Thermal Margin % × Fan Headroom %` using whichever sensor (ASIC or VR) is closer to its limit. Skips `0%` fan headers (e.g., water-cooled pumps). |
+| **Cooling** | ❄️ **Best Cool** | 🔥 **Worst Cool** | `Thermal Margin % × Fan Headroom %` using whichever sensor (ASIC or VR) is closer to its limit. Skips `0%` fan headers (such as water-cooled pumps). |
 | **Wi-Fi Signal** | 📶 **Best Signal** | 📡 **Worst Signal** | Wi-Fi RSSI in `dBm` (values closer to `0 dBm` indicate stronger signal). |
 
 ### 3. Interactive Hover Tooltips (Formulas & Deep Telemetry)
-Swarm+ keeps the main table clutter-free by packing formulas and secondary hardware diagnostics into native hover tooltips across the dashboard:
+AxeOS Swarm+ keeps the main table clutter-free by packing formulas and secondary hardware diagnostics into native hover tooltips across the dashboard:
 * **Superlative Pill Formula Breakdowns:** Hovering over any of the **8 Best/Worst cards** displays the exact equation used to rank that metric alongside the miner's live inputs (such as expected vs. actual session diff over uptime, or peak sensor temperature vs. thermal limits and remaining fan headroom).
 * **Per-Miner Hardware & Pool Diagnostics:** Hovering over any row's **Efficiency & Tuning** cell surfaces live board telemetry from `/api/system/info`:
   * **Core Voltage & Droop:** Set `Vcore` vs. actual measured `Vcore` (`mV`) and calculated millivolt droop.
@@ -53,7 +53,7 @@ Click any of the three added column headers (**Cooling**, **Efficiency & Tuning*
 ## Installation
 
 ### Option A: Drag to Bookmarks Bar (Easiest)
-1. Open the **[AxeOs Swarm+ Installer Page](https://metaprinter.github.io/AxeOS-Swarm-Plus/)**.
+1. Open the **[AxeOS Swarm+ Installer Page](https://metaprinter.github.io/AxeOS-Swarm-Plus/)**.
 2. Drag the red **`AxeOS Swarm+`** button onto your browser's bookmarks bar.
 
 ### Option B: Manual Copy-Paste
@@ -61,3 +61,21 @@ Click any of the three added column headers (**Cooling**, **Efficiency & Tuning*
 2. Click the **Copy raw file** icon in the top-right corner of the code viewer.
 3. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
 4. Name it **`AxeOS Swarm+`** and paste the copied code into the **URL** field.
+
+---
+
+## Browser Compatibility
+
+Tested in **Chrome**, **Firefox**, and **Safari**.
+
+* **Safari Setup Note:** Safari blocks `javascript:` bookmarklets by default. To allow AxeOS Swarm+ to run in Safari:
+  1. Open **Safari → Settings → Advanced** and check **Show features for web developers**.
+  2. In the top macOS menu bar, open **Develop** and enable **Allow JavaScript from Smart Search Field**.
+
+---
+
+## Usage & Tips
+
+1. Navigate to any **AxeOS Swarm** page on your local network (e.g., `http://192.168.1.100/#/swarm`) and ensure **List View** is active.
+2. Click the **`AxeOS Swarm+`** bookmark.
+3. Click the **`$0.15 /kWh`** pill in the command bar and press **Enter** to save your local electricity rate in your browser. 4. Hover over any **Best/Worst** superlative card to inspect the underlying formula and values, or hover over any row's **Efficiency & Tuning** cell for Vcore droop, input rail voltage, ESP32 free heap, and Stratum pool details. 5. **Performance Tip:** Host the Swarm tab from a lower-load single-chip unit rather than a heavily overclocked multi-chip unit so the ESP32 web server has plenty of free socket headroom.  ---  ## Privacy & Security  * **100\% Read-Only:** Only sends standard HTTP `GET` requests to `/api/system/info` on your local LAN IPs and one `GET` request to `mempool.space` for current Bitcoin network difficulty. It never sends `POST`/`PATCH` configuration commands or triggers device actions. * **No External Tracking:** No analytics, cookies, or third-party scripts; your custom `$/kWh` rate stays strictly in your browser's `localStorage`.
