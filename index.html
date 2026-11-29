@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AxeOS Swarm+ Bookmarklet Installer</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #070d17;
+      color: #e2e8f0;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 1.5rem;
+    }
+    .card {
+      max-width: 520px;
+      background: #0b1219;
+      border: 1px solid #f80421;
+      border-radius: 6px;
+      padding: 2rem;
+      text-align: center;
+    }
+    a.bm {
+      display: inline-block;
+      margin: 1.25rem 0;
+      padding: .75rem 1.5rem;
+      background: #f80421;
+      color: #fff;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 4px;
+      cursor: grab;
+    }
+    p {
+      color: #94a3b8;
+      line-height: 1.5;
+      font-size: .95rem;
+    }
+    a.repo {
+      color: #94a3b8;
+      font-size: .82rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Swarm+ for AxeOS</h1>
+    <p>Drag the red button below onto your browser's bookmarks bar, then click it while viewing any Bitaxe or NerdQAxe <strong>Swarm</strong> page.</p>
+    <a id="bm" class="bm" href="#">AxeOS Swarm+</a>
+    <p id="status" style="font-size:.82rem">Loading AxeOS-Swarm-Plus.js…</p>
+    <a class="repo" href="https://github.com/metaprinter/AxeOS-Swarm-Plus">View on GitHub</a>
+  </div>
+  <script>
+    fetch('./AxeOS-Swarm-Plus.js')
+      .then(r => r.text())
+      .then(code => {
+        const trimmed = code.trim();
+        document.getElementById('bm').href = trimmed.startsWith('javascript:') ? trimmed : 'javascript:' + trimmed;
+        document.getElementById('status').textContent = 'Ready — drag the AxeOs Swarm+ button above to your bookmarks bar.';
+      })
+      .catch(() => {
+        document.getElementById('status').textContent = 'Could not load AxeOS-Swarm-Plus.js.';
+      });
+  </script>
+</body>
+</html>
