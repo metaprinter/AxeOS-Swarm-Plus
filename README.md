@@ -4,6 +4,20 @@
 
 ---
 
+## Installation
+
+### Option A: Drag to Bookmarks Bar (Easiest)
+1. Open the **[AxeOS Swarm+ Installer Page](https://metaprinter.github.io/AxeOS-Swarm-Plus/)**.
+2. Drag the red **AxeOS Swarm+** button onto your browser's bookmarks bar.
+
+### Option B: Manual Copy-Paste
+1. Open **[AxeOS-Swarm-Plus.js](./AxeOS-Swarm-Plus.js)** (or the [raw file](https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/AxeOS-Swarm-Plus.js)).
+2. Click the **Copy raw file** icon in the top-right corner of the code viewer.
+3. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
+4. Name it **AxeOS Swarm+** and paste the copied code into the **URL** field.
+
+---
+
 ## Key Features
 
 ### 1. Compact Command Bar & Clean Layout
@@ -56,19 +70,11 @@ Click any of the four added column headers (**Rej %**, **Cooling**, **Efficiency
 * **Record Row Highlights:**
   * Highlights the miner holding the fleet's all-time **Best Diff** (amber accent), the highest **Session Diff** (cyan accent + `🏎️` icon), or both simultaneously (purple accent).
 
----
-
-## Installation
-
-### Option A: Drag to Bookmarks Bar (Easiest)
-1. Open the **[AxeOS Swarm+ Installer Page](https://metaprinter.github.io/AxeOS-Swarm-Plus/)**.
-2. Drag the red **AxeOS Swarm+** button onto your browser's bookmarks bar.
-
-### Option B: Manual Copy-Paste
-1. Open **[AxeOS-Swarm-Plus.js](./AxeOS-Swarm-Plus.js)** (or the [raw file](https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/AxeOS-Swarm-Plus.js)).
-2. Click the **Copy raw file** icon in the top-right corner of the code viewer.
-3. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
-4. Name it **AxeOS Swarm+** and paste the copied code into the **URL** field.
+### 5. Live Milestone Celebrations (Confetti & Block Strobe)
+AxeOS Swarm+ tracks each miner's all-time **Best Diff** from a page-load baseline (preventing false triggers on initial load or after miner reboots) and celebrates live milestones automatically:
+* **New Best Share Confetti:** Whenever any miner beats its lifetime Best Diff on a poll cycle, a top banner announces the winning miner and difficulty while an HTML5 `<canvas>` confetti shower rains across the dashboard for 4.5 seconds.
+* **Bitcoin Block Found Strobe Alert:** If any miner submits a share with difficulty **≥ live Bitcoin network difficulty** (`mempool.space`) or increments a firmware `blockFound` counter, AxeOS Swarm+ triggers a **12-second full-screen strobe light overlay**, a centered **BITCOIN BLOCK FOUND!** banner naming the winning rig, and a heavy confetti shower. Click anywhere on the overlay or press `Esc` to dismiss it early.
+* **Instant Preview Commands:** Open your browser's DevTools Console on the Swarm page and run `window.__spConfetti()` or `window.__spStrobe()` to test either celebration on demand.
 
 ---
 
@@ -89,6 +95,7 @@ Tested in **Chrome**, **Firefox**, and **Safari**.
 3. Click the **0.15 /kWh** rate pill in the command bar and press **Enter** to save your local electricity rate in your browser.
 4. Hover over any **Best/Worst** superlative card to inspect the underlying formula and values, or hover over **Rej %**, **err**, and **Efficiency & Tuning** cells for share rejection details, ASIC error counters, Vcore droop, input rail voltage, ESP32 free heap, and Stratum pool details.
 5. **Performance Tip:** Host the Swarm tab from a lower-load single-chip miner rather than a heavily overclocked multi-chip miner so the ESP32 web server has plenty of free socket headroom.
+6. **Test Milestone Alerts:** Run `window.__spConfetti()` or `window.__spStrobe()` in your browser's DevTools Console to preview the Best Share confetti and Block Found strobe animations.
 
 ---
 
