@@ -112,7 +112,7 @@ bridge is working.
 
 ## Step 4: Add Bridged Miners in AxeOS Swarm+
 
-1. Open your **AxeOS Swarm** page (`http://<axeos-ip>/#/swarm`) and click the
+1. Open your **AxeOS Swarm** page (`http://YOUR-AXEOS-IP/#/swarm`) and click the
    **AxeOS Swarm+** bookmark you installed in Step 1.
 2. Click `+ Bridge` in the top-right command bar near **Show Controls**.
 3. Paste one or more comma-separated `host-ip:port` addresses printed in Step 3 (for
@@ -136,38 +136,18 @@ restarts automatically on reboot.
 
 1. Prevent your Mac from sleeping while plugged in (**System Settings → Energy** or
    **Displays → Advanced → Prevent automatic sleeping when the display is off**).
-2. Create a user `LaunchAgent` plist (replacing `YOUR_MAC_USERNAME` automatically via
-   `whoami`):
+2. Generate the user `LaunchAgent` plist and load the background service:
 
 ~~~bash
 mkdir -p ~/Library/LaunchAgents
-cat << 'EOF' > ~/Library/LaunchAgents/com.local.swarm-bridge.plist
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>com.local.swarm-bridge</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/usr/bin/python3</string>
-    <string>/Users/YOUR_MAC_USERNAME/swarm-bridge/swarm_bridge.py</string>
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-</dict>
-</plist>
-EOF
-sed -i '' "s/YOUR_MAC_USERNAME/$(whoami)/g" ~/Library/LaunchAgents/com.local.swarm-bridge.plist
+python3 -c 'import os, plistlib; h = os.path.expanduser("~"); plistlib.dump({"Label": "com.local.swarm-bridge", "ProgramArguments": ["/usr/bin/python3", f"{h}/swarm-bridge/swarm_bridge.py"], "RunAtLoad": True, "KeepAlive": True}, open(f"{h}/Library/LaunchAgents/com.local.swarm-bridge.plist", "wb"))'
 launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist
 ~~~
 
 3. **Verify the background service is running:**
 
 ~~~bash
-launchctl list | grep swarm-bridge && curl -s http://127.0.0.1:8001/api/system/info
+launchctl list | grep swarm-bridge && curl -s [http://127.0.0.1:8001/api/system/info](http://127.0.0.1:8001/api/system/info)
 ~~~
 
    You should see a numeric process ID next to `com.local.swarm-bridge` followed by the
@@ -177,6 +157,125 @@ launchctl list | grep swarm-bridge && curl -s http://127.0.0.1:8001/api/system/i
    * Stop/unload: `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
    * Reload after editing `swarm_bridge.py`:
      `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist && launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
+
+#### Optional Tip: One-Click macOS Menu Bar Toggle
+
+If you prefer starting, stopping, or restarting the background bridge from the macOS
+menu bar instead of opening Terminal, compile this lightweight native status bar
+helper (`⛏️ ON` / `⛏️ OFF`) using Apple's Command Line Tools (`swiftc`):
+
+~~~bash
+mkdir -p ~/Applications/SwarmBridgeMenu.app/Contents/MacOS
+python3 -c 'import os, plistlib; h = os.path.expanduser("~"); plistlib.dump({"CFBundleExecutable": "SwarmBridgeMenu", "CFBundleIdentifier": "com.local.swarm-bridge-menu", "CFBundleName": "SwarmBridgeMenu", "LSUIElement": True}, open(f"{h}/Applications/SwarmBridgeMenu.app/Contents/Info.plist", "wb"))'
+
+cat << 'EOF' > ~/swarm-bridge/SwarmBridgeMenu.swift
+import Cocoa
+
+class AppDelegate: NSObject, NSApplicationDelegate {
+    var statusItem: NSStatusItem!
+    var statusMenuItem: NSMenuItem!
+    var toggleMenuItem: NSMenuItem!
+    var restartMenuItem: NSMenuItem!
+    let plistPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/com.local.swarm-bridge.plist")
+    let label = "com.local.swarm-bridge"
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let menu = NSMenu()
+
+        statusMenuItem = NSMenuItem(title: "Status: Checking...", action: nil, keyEquivalent: "")
+        statusMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+        menu.addItem(NSMenuItem.separator())
+
+        toggleMenuItem = NSMenuItem(title: "Stop Bridge", action: #selector(toggleBridge), keyEquivalent: "")
+        toggleMenuItem.target = self
+        menu.addItem(toggleMenuItem)
+
+        restartMenuItem = NSMenuItem(title: "Restart Bridge", action: #selector(restartBridge), keyEquivalent: "r")
+        restartMenuItem.target = self
+        menu.addItem(restartMenuItem)
+
+        menu.addItem(NSMenuItem.separator())
+        let quitItem = NSMenuItem(title: "Quit Menu Icon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        refreshStatus()
+        Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            self?.refreshStatus()
+        }
+    }
+
+    func isRunning() -> Bool {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        task.arguments = ["list"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        try? task.run()
+        task.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let output = String(data: data, encoding: .utf8) ?? ""
+        for line in output.components(separatedBy: "\n") where line.contains(label) {
+            let cols = line.split(separator: "\t")
+            if let pid = cols.first, pid != "-" {
+                return true
+            }
+        }
+        return false
+    }
+
+    func runLaunchctl(_ args: [String]) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        task.arguments = args
+        try? task.run()
+        task.waitUntilExit()
+    }
+
+    @objc func toggleBridge() {
+        if isRunning() {
+            runLaunchctl(["unload", plistPath])
+        } else {
+            runLaunchctl(["load", plistPath])
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            self.refreshStatus()
+        }
+    }
+
+    @objc func restartBridge() {
+        runLaunchctl(["unload", plistPath])
+        runLaunchctl(["load", plistPath])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            self.refreshStatus()
+        }
+    }
+
+    func refreshStatus() {
+        let running = isRunning()
+        statusItem.button?.title = running ? "⛏️ ON" : "⛏️ OFF"
+        statusMenuItem.title = running ? "Bridge: Running" : "Bridge: Stopped"
+        toggleMenuItem.title = running ? "Stop Bridge" : "Start Bridge"
+        restartMenuItem.isEnabled = running
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
+EOF
+
+swiftc -framework Cocoa ~/swarm-bridge/SwarmBridgeMenu.swift -o ~/Applications/SwarmBridgeMenu.app/Contents/MacOS/SwarmBridgeMenu
+open ~/Applications/SwarmBridgeMenu.app
+~~~
+
+To launch the menu bar icon automatically whenever you log in, open **System Settings →
+General → Login Items**, click `+`, and select `SwarmBridgeMenu` from your user
+`Applications` folder.
 
 ### Option B: Linux / Raspberry Pi (`systemd`)
 
