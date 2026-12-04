@@ -143,7 +143,7 @@ restarts automatically on reboot.
 mkdir -p ~/Library/LaunchAgents
 cat << 'EOF' > ~/Library/LaunchAgents/com.local.swarm-bridge.plist
 <?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "[http://www.apple.com/DTDs/PropertyList-1.0.dtd](http://www.apple.com/DTDs/PropertyList-1.0.dtd)">
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -164,7 +164,16 @@ sed -i '' "s/YOUR_MAC_USERNAME/$(whoami)/g" ~/Library/LaunchAgents/com.local.swa
 launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist
 ~~~
 
-3. **Managing the service later:**
+3. **Verify the background service is running:**
+
+~~~bash
+launchctl list | grep swarm-bridge && curl -s http://127.0.0.1:8001/api/system/info
+~~~
+
+   You should see a numeric process ID next to `com.local.swarm-bridge` followed by the
+   JSON telemetry for your first configured miner.
+
+4. **Managing the service later:**
    * Stop/unload: `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
    * Reload after editing `swarm_bridge.py`:
      `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist && launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
@@ -195,8 +204,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now swarm-bridge.service
 ~~~
 
-2. **Managing the service later:**
-   * Check status: `sudo systemctl status swarm-bridge.service`
+2. **Verify & manage the service later:**
+   * Verify it is active: `sudo systemctl status swarm-bridge.service`
    * Restart after editing `swarm_bridge.py`:
      `sudo systemctl restart swarm-bridge.service`
 
