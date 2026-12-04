@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""
+AxeOS Swarm Bridge
+Translates non-AxeOS miners into AxeOS-compatible /api/system/info and
+/api/system/asic HTTP endpoints with CORS headers enabled:
+  - Canaan Avalon Nano 3S (CGMiner TCP port 4028)
+  - Hammer Miner Thor P2  (THOR OS v2 HTTP REST API)
+
+Zero third-party dependencies — runs on stock Python 3 (macOS / Linux / Windows).
+"""
+from __future__ import annotations
+
+import json
+import re
+import socket
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# --- CONFIGURATION -----------------------------------------------------------
+# Edit MINERS with your own miner names, LAN IPs, local bridge ports, and types:
+#   "cgminer" -> Canaan Avalon Nano 3S (CGMiner TCP API on port 4028)
+#   "thor_v2" -> Hammer Miner Thor P2  (THOR OS v2 HTTP REST API)
+MINERS = [
+    {"name": "AvalonNano3S-1", "ip": "192.168.1.101", "port": 8001, "type": "cgminer"},
+    {"name": "AvalonNano3S-2", "ip": "192.168.1.102", "port": 8002, "type": "cgminer"},
+    {"name": "ThorP2",         "ip": "192.168.1.110", "port": 8003, "type": "thor_v2"},
+]
+
+POLL_INTERVAL = 5.0  # Seconds between background polls
+# -----------------------------------------------------------------------------
+
+CACHE = {}
+CACHE_LOCK = threading.Lock()
+
+
+def fmt_diff(val: float) -> str:
+    if val >= 1e15:
+        return f"{val / 1e15:.2f} P"
+    if val >= 1e12:
+        return f"{val / 1e12:.2f} T"
+    if val >= 1e9:
+        return f"{val / 1e9:.2f} G"
+    if val >= 1e6:
+        return f"{val / 1e6:.2f} M"
+    if val >= 1e3:
+        return f"{val / 1e3:.2f} K"
+    return str(int(val))
+
+
+def http_get_json(url: str, timeout: float = 2.5) -> dict:
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+
+def cgminer_cmd(ip: str, command: str, port: int = 4028, timeout: float = 2.0) -> dict:
+    payload = json.dumps({"command": command}).encode("utf-8")
+    with socket.create_connection((ip, port), timeout=timeout) as sock:
+        sock.sendall(payload)
+        chunks = []
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+    raw = b"".join(chunks).rstrip(b"\x00").decode("utf-8", errors="ignore")
+    raw = re.sub(r"[\x00-\x1f]+", " ", raw)
+    return json.loads(raw)
+
+
+def parse_bracket_tokens(mm_str: str) -> dict:
+    return dict(re.findall(r"([A-Za-z0-9_]+)\[([^\]]*)\]", mm_str))
+
+
+def _first_float(d: dict, *keys) -> float:
+    for k in keys:
+        v = d.get(k)
+        if v is not None and str(v).strip() != "":
+            try:
+                num = float(str(v).replace("%", "").strip())
+                if num != 0:
+                    return num
+            except ValueError:
+                pass
+    return 0.0
+
+
+def poll_avalon(miner: dict) -> dict | None:
+    ip = miner["ip"]
+    t0 = time.monotonic()
+    try:
+        summary_res = cgminer_cmd(ip, "summary")
+        estats_res = cgminer_cmd(ip, "estats")
+        pools_res = cgminer_cmd(ip, "pools")
+        ver_res = cgminer_cmd(ip, "version")
+    except Exception:
+        return None
+    rtt_ms = round((time.monotonic() - t0) * 1000 / 4, 1)
+
+    summary = (summary_res.get("SUMMARY") or [{}])[0]
+    ver = (ver_res.get("VERSION") or [{}])[0]
+    pools = pools_res.get("POOLS") or []
+
+    stats_list = estats_res.get("STATS") or estats_res.get("ESTATS") or []
+    if not stats_list:
+        try:
+            stats_res = cgminer_cmd(ip, "stats")
+            stats_list = stats_res.get("STATS") or stats_res.get("ESTATS") or []
+        except Exception:
+            pass
+
+    mm_raw = ""
+    for entry in stats_list:
+        if not isinstance(entry, dict):
+            continue
+        for k, v in entry.items():
+            if isinstance(v, str) and "[" in v and "]" in v:
+                mm_raw = v
+                break
+        if mm_raw:
+            break
+    tokens = parse_bracket_tokens(mm_raw)
+
+    ghs = _first_float(tokens, "GHSmm", "GHSav") or _first_float(summary, "GHS av", "GHS 5s")
+    if ghs == 0:
+        mhs = _first_float(summary, "MHS av", "MHS 5s")
+        ghs = mhs / 1000.0 if mhs > 0 else 0.0
+
+    power_w = _first_float(tokens, "WALLPOWER", "POUT", "Power")
+    vin_mv = 28000
+    current_ma = 0
+    if "PS" in tokens:
+        ps = [int(x) for x in tokens["PS"].split() if x.lstrip("-").isdigit()]
+        if power_w == 0:
+            for idx in (6, 4, 5):
+                if len(ps) > idx and ps[idx] > 0:
+                    power_w = float(ps[idx])
+                    break
+        if len(ps) >= 2 and ps[1] > 0:
+            vin_mv = ps[1] * 10
+        if len(ps) >= 4 and ps[3] > 0:
+            current_ma = ps[3] * 100
+
+    temp_chip = round(_first_float(tokens, "TMax", "Temp", "MTavg") or _first_float(summary, "Temperature"), 1)
+    temp_exhaust = round(_first_float(tokens, "OTemp", "TAvg", "ITemp"), 1)
+    fan_rpm = int(_first_float(tokens, "Fan1", "Fan", "Fan2"))
+    fan_pct = round(_first_float(tokens, "FanR", "FanPct"), 1)
+    if fan_pct == 0 and fan_rpm > 0:
+        fan_pct = round(min(100.0, fan_rpm / 55.0), 1)
+    freq = int(_first_float(tokens, "Freq", "SYSTEMSTATU"))
+
+    accepted = int(summary.get("Accepted") or 0)
+    rejected = int(summary.get("Rejected") or 0)
+    best_share = _first_float(summary, "Best Share", "BestShare")
+    uptime_sec = int(summary.get("Elapsed") or 0)
+
+    active_pool = next((p for p in pools if p.get("Status") == "Alive"), pools[0] if pools else {})
+    raw_url = re.sub(r"^stratum\+tcp://", "", active_pool.get("URL", ""))
+    if ":" in raw_url:
+        stratum_host, port_str = raw_url.rsplit(":", 1)
+        stratum_port = int(port_str) if port_str.isdigit() else 3333
+    else:
+        stratum_host, stratum_port = raw_url, 3333
+    stratum_diff = int(float(active_pool.get("Diff") or 0))
+
+    fw_ver = ver.get("LVERSION") or ver.get("CGMiner") or "Nano3S"
+    if not str(fw_ver).startswith("v"):
+        fw_ver = f"v{fw_ver}"
+
+    return {
+        "hostname": miner["name"],
+        "ASICModel": "AvalonNano3S",
+        "asicCount": 1,
+        "hashRate": round(ghs, 2),
+        "expectedHashrate": 6000.0,
+        "power": round(power_w, 1),
+        "voltage": vin_mv,
+        "current": current_ma,
+        "coreVoltage": 0,
+        "coreVoltageActual": 0,
+        "frequency": freq,
+        "temp": temp_chip,
+        "temp2": temp_exhaust,
+        "vrTemp": 0,
+        "overheat_temp": 105,
+        "fanrpm": fan_rpm,
+        "fanspeed": fan_pct,
+        "bestDiff": fmt_diff(best_share),
+        "bestSessionDiff": fmt_diff(best_share),
+        "sharesAccepted": accepted,
+        "sharesRejected": rejected,
+        "errorPercentage": float(summary.get("Device Hardware%") or 0.0),
+        "stratumDiff": stratum_diff,
+        "stratumURL": stratum_host,
+        "stratumPort": stratum_port,
+        "uptimeSeconds": uptime_sec,
+        "version": fw_ver,
+        "responseTime": rtt_ms,
+    }
+
+
+def _to_mv(val) -> int:
+    v = float(val or 0)
+    if v <= 0:
+        return 0
+    if v < 10:
+        return round(v * 1000)
+    if v < 500:
+        return round(v * 10)
+    return round(v)
+
+
+def poll_thor_v2(miner: dict) -> dict | None:
+    ip = miner["ip"]
+    t0 = time.monotonic()
+    try:
+        m_res = http_get_json(f"http://{ip}/v2/miner/status")
+    except Exception:
+        return None
+    rtt_ms = round((time.monotonic() - t0) * 1000, 1)
+
+    d_info, d_stat = {}, {}
+    try:
+        d_info = http_get_json(f"http://{ip}/v2/device/info").get("data") or {}
+    except Exception:
+        pass
+    try:
+        d_stat = http_get_json(f"http://{ip}/v2/device/status").get("data") or {}
+    except Exception:
+        pass
+
+    st = m_res.get("data") or m_res
+    ghs = float(st.get("current_hashrate") or 0) / 1e9
+    chips = int(d_info.get("detected_chips_count") or st.get("chips_per_domain") or 2)
+    freq = int(st.get("frequency") or 0)
+    exp_ghs = round(freq * 13.89, 2) if freq > 0 else 10000.0
+
+    rej_reasons = []
+    for key, label in (
+        ("stale_share_errors", "Stale"),
+        ("duplicate_share_errors", "Duplicate"),
+        ("low_diff_errors", "Low diff"),
+    ):
+        cnt = int(st.get(key) or 0)
+        if cnt > 0:
+            rej_reasons.append({"message": label, "count": cnt})
+
+    raw_rssi = d_stat.get("wifi_rssi")
+    rssi = int(raw_rssi) if raw_rssi is not None and int(raw_rssi) < 0 else None
+
+    raw_ver = str(d_info.get("firmware_version") or "2.0.0").split()[0]
+    fw_ver = raw_ver if raw_ver.startswith("v") else f"v{raw_ver}"
+
+    payload = {
+        "hostname": miner["name"],
+        "ASICModel": d_info.get("chip_type") or "BM1373",
+        "asicCount": chips,
+        "hashRate": round(ghs, 2),
+        "expectedHashrate": exp_ghs,
+        "power": round(float(st.get("power_consumption") or 0), 1),
+        "voltage": round(float(st.get("input_voltage") or 0) * 1000),
+        "current": round(float(st.get("core_current_actual") or 0) * 1000),
+        "coreVoltage": _to_mv(st.get("coreVoltage")),
+        "coreVoltageActual": _to_mv(st.get("core_voltage_actual")),
+        "frequency": freq,
+        "temp": round(float(st.get("temp_board") or 0), 1),
+        "temp2": round(float(st.get("temp_board_1") or 0), 1),
+        "vrTemp": round(float(st.get("temp_vcore") or 0), 1),
+        "overheat_temp": 75,
+        "fanrpm": int(st.get("fan_speed_rpm") or 0),
+        "fanspeed": round(float(st.get("fan_target_speed") or 0), 1),
+        "bestDiff": fmt_diff(float(st.get("bestDiff") or 0)),
+        "bestSessionDiff": fmt_diff(float(st.get("bestSessionDiff") or 0)),
+        "sharesAccepted": int(st.get("shares_accepted") or 0),
+        "sharesRejected": int(st.get("shares_rejected") or 0),
+        "sharesRejectedReasons": rej_reasons,
+        "errorPercentage": float(st.get("hwRate") or 0),
+        "stratumDiff": int(st.get("stratumDiff") or 0),
+        "stratumURL": st.get("pool_url") or "",
+        "stratumPort": int(st.get("pool_port") or 3333),
+        "uptimeSeconds": int(d_stat.get("uptime_seconds") or 0),
+        "freeHeap": int(d_stat.get("free_heap_bytes") or 0),
+        "version": fw_ver,
+        "responseTime": rtt_ms,
+    }
+    if rssi is not None:
+        payload["wifiRSSI"] = rssi
+    return payload
+
+
+def poller_loop():
+    while True:
+        for miner in MINERS:
+            fn = poll_thor_v2 if miner.get("type") == "thor_v2" else poll_avalon
+            data = fn(miner)
+            with CACHE_LOCK:
+                CACHE[miner["port"]] = data
+            time.sleep(0.15)
+        time.sleep(POLL_INTERVAL)
+
+
+def make_handler(port: int, miner_name: str):
+    class SwarmShimHandler(BaseHTTPRequestHandler):
+        def _send_cors(self, status: int, body: bytes):
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_OPTIONS(self):
+            self._send_cors(204, b"")
+
+        def do_GET(self):
+            if self.path.startswith("/api/system/info"):
+                with CACHE_LOCK:
+                    data = CACHE.get(port)
+                if data is None:
+                    self._send_cors(503, b'{"error":"miner offline"}')
+                else:
+                    self._send_cors(200, json.dumps(data).encode("utf-8"))
+            elif self.path.startswith("/api/system/asic"):
+                with CACHE_LOCK:
+                    data = CACHE.get(port) or {}
+                body = json.dumps({
+                    "ASICModel": data.get("ASICModel", miner_name),
+                    "asicCount": data.get("asicCount", 1),
+                }).encode("utf-8")
+                self._send_cors(200, body)
+            else:
+                self._send_cors(404, b'{"error":"not found"}')
+
+        def log_message(self, format, *args):
+            pass
+
+    return SwarmShimHandler
+
+
+def get_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.1.1", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+
+
+if __name__ == "__main__":
+    threading.Thread(target=poller_loop, daemon=True).start()
+    lan_ip = get_lan_ip()
+    print("AxeOS Swarm Bridge running. Add these addresses via + Bridge in AxeOS Swarm+:")
+    for m in MINERS:
+        server = ThreadingHTTPServer(("0.0.0.0", m["port"]), make_handler(m["port"], m["name"]))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        print(f"  {m['name']} ({m['ip']})  ->  {lan_ip}:{m['port']}")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        print("\nStopped.")
