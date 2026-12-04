@@ -18,6 +18,15 @@ It works completely standalone out of the box for any native **AxeOS** fleet (Bi
 3. Open your browser's **Bookmark Manager** (`Ctrl+Shift+O` / `Cmd+Option+B`) and create a new bookmark.
 4. Name it **AxeOS Swarm+** and paste the copied code into the **URL** field.
 
+### Option C: Optional Add-On — Bridge Avalon & Thor Miners
+*Skip this step if you only run native AxeOS miners (Bitaxe, NerdQAxe, etc.).*
+
+1. Install the **AxeOS Swarm+** bookmarklet using **Option A** or **Option B** above.
+2. Jump to **[6. Optional Add-On: Non-AxeOS Miner Bridge (`swarm_bridge.py`)](#6-optional-add-on-non-axeos-miner-bridge-swarm_bridgepy)** to run the local Python bridge and add your Avalon Nano 3S or Thor P2 miners via **`+ Bridge`**.
+3. View the **[Bridge Preview Screenshot](https://github.com/metaprinter/AxeOS-Swarm-Plus/blob/main/Preview-SwarmPlusBridge.jpeg)** to see native and bridged rigs combined in one Swarm table:
+
+[![AxeOS Swarm+ Bridge Preview](https://github.com/metaprinter/AxeOS-Swarm-Plus/blob/main/Preview-SwarmPlusBridge.jpeg)]([https://github.com/metaprinter/AxeOS-Swarm-Plus/blob/main/Preview-SwarmPlusBridge.jpeg](https://github.com/metaprinter/AxeOS-Swarm-Plus/blob/main/Preview-SwarmPlusBridge.jpeg))
+
 ---
 
 ## Key Features
@@ -81,6 +90,40 @@ AxeOS Swarm+ tracks each miner's all-time **Best Diff** from a page-load baselin
 ### 6. Optional Add-On: Non-AxeOS Miner Bridge (`swarm_bridge.py`)
 **You do not need `swarm_bridge.py` if you only run native AxeOS miners (Bitaxe, NerdQAxe, etc.)—the bookmarklet works completely standalone.**
 
-If you also want to monitor **Avalon** or **Thor** miners inside your AxeOS Swarm dashboard, stock AxeOS validates plain IPv4 addresses without `:port` suffixes. **AxeOS Swarm+** adds a **`+ Bridge`** button (stored in its own `sp_bridges` key so native `SWARM_DATA` stays clean) paired with **[swarm_bridge.py](./swarm_bridge.py)**—a zero-dependency Python 3 bridge that translates non-AxeOS miners into AxeOS-compatible `/api/system/info` endpoints with CORS enabled.
+If you also want to monitor **Avalon** or **Thor** miners inside your AxeOS Swarm dashboard, stock AxeOS validates plain IPv4 addresses without `:port` suffixes. **AxeOS Swarm+** adds a **`+ Bridge`** button (stored in its own `sp_bridges` key so native `SWARM_DATA` stays clean) paired with **[swarm_bridge.py](./swarm_bridge.py)**—a zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-compatible `/api/system/info` endpoints with CORS enabled.
 
-> **Compatibility & Testing Note:** `swarm_bridge.py` has **only been tested with Canaan Avalon Nano 3S (AvalonOS / CGMiner TCP `4028`) and Hammer Miner Thor P2 (`THOR OS v2.0.0` HTTP REST API)**. Other CGMiner-based miners may work partially using `"type": "cg
+> **Caution & Requirements:**
+> * **Always-On Host Required:** `swarm_bridge.py` must run continuously on a computer that stays awake on your local network (such as an old Mac Mini, Linux machine, or Raspberry Pi). If that host goes to sleep or stops the script, bridged rows will show as stale/offline.
+> * **Command-Line Setup:** Installing and configuring the bridge requires editing a Python configuration list and running commands from a terminal. Only attempt this add-on if you are comfortable working on the command line.
+> * **Tested Hardware & Firmware:** `swarm_bridge.py` has **only been tested with Canaan Avalon Nano 3S (AvalonOS / CGMiner TCP `4028`) and Hammer Miner Thor P2 (`THOR OS v2.0.0` HTTP REST API)**. Other CGMiner-based miners may work partially using `"type": "cgminer"`, but token layouts vary by firmware and are currently untested.
+
+For full step-by-step setup, verification commands, and background auto-start guides (`launchd` on macOS and `systemd` on Linux), see **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**.
+
+---
+
+## Browser Compatibility
+
+Tested in **Chrome**, **Firefox**, and **Safari**.
+
+* **Safari Setup Note:** Safari blocks `javascript:` bookmarklets by default. To allow AxeOS Swarm+ to run in Safari:
+  1. Open **Safari → Settings → Advanced** and check **Show features for web developers**.
+  2. In the top macOS menu bar, open **Develop** and enable **Allow JavaScript from Smart Search Field**.
+
+---
+
+## Usage & Tips
+
+1. Navigate to any **AxeOS Swarm** page on your local network (e.g., `http://192.168.1.100/#/swarm`) and ensure **List View** is active.
+2. Click the **AxeOS Swarm+** bookmark.
+3. Click the **0.15 /kWh** rate pill in the command bar and press **Enter** to save your local electricity rate in your browser.
+4. *(Optional)* Click **`+ Bridge`** in the command bar only if you are running `swarm_bridge.py` to import Avalon or Thor miners (see **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**).
+5. Hover over any **Best/Worst** superlative card to inspect the underlying formula and values, or hover over **Rej %**, **err**, and **Efficiency & Tuning** cells for share rejection details, ASIC error counters, Vcore droop, input rail voltage, ESP32 free heap, and Stratum pool details.
+6. **Performance Tip:** Host the Swarm tab from a lower-load single-chip miner rather than a heavily overclocked multi-chip miner so the ESP32 web server has plenty of free socket headroom.
+7. **Test Milestone Alerts:** Run `window.__spConfetti()` or `window.__spStrobe()` in your browser's DevTools Console to preview the Best Share confetti and Block Found strobe animations.
+
+---
+
+## Privacy & Security
+
+* **100% Read-Only:** Only sends standard HTTP `GET` requests to `/api/system/info` on your local LAN IPs (plus any optional local `ip:port` bridge endpoints you add) and one `GET` request to `mempool.space` for current Bitcoin network difficulty. This bookmarklet never sends `POST`/`PATCH` configuration commands or triggers device actions.
+* **No External Tracking:** No analytics, cookies, or third-party scripts; your custom electricity rate and optional bridged endpoints stay strictly in your browser's `localStorage`.
