@@ -33,7 +33,7 @@ NerdQAxe, etc.) with no background scripts required. If you also run non-AxeOS m
 2. Jump to **[6. Optional Add-On: Non-AxeOS Miner Bridge (`swarm_bridge.py`)](#6-optional-add-on-non-axeos-miner-bridge-swarm_bridgepy)**
    to run the local Python bridge and add your Avalon Nano 3S or Thor P2 miners via
    **`+ Bridge`**.
-3. See **[Preview-SwarmPlusBridge2.jpeg](./Preview-SwarmPlusBridge2.jpeg)** for an example
+3. See **[Preview-SwarmPlusBridge.png](./Preview-SwarmPlusBridge.png)** for an example
    of native and bridged miners combined in one Swarm table.
 
 ---
