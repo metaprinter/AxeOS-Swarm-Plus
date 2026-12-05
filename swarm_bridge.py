@@ -150,6 +150,7 @@ def poll_avalon(miner: dict) -> dict | None:
     if fan_pct == 0 and fan_rpm > 0:
         fan_pct = round(min(100.0, fan_rpm / 55.0), 1)
     freq = int(_first_float(tokens, "Freq", "SYSTEMSTATU"))
+    chip_count = int(_first_float(tokens, "CHIPS", "Chips", "ASIC")) or 12
 
     accepted = int(summary.get("Accepted") or 0)
     rejected = int(summary.get("Rejected") or 0)
@@ -171,8 +172,10 @@ def poll_avalon(miner: dict) -> dict | None:
 
     return {
         "hostname": miner["name"],
-        "ASICModel": "AvalonNano3S",
-        "asicCount": 1,
+        "deviceModel": "AvalonNano3S",
+        "boardVersion": "AvalonNano3S",
+        "ASICModel": "A3197S",
+        "asicCount": chip_count,
         "hashRate": round(ghs, 2),
         "expectedHashrate": 6000.0,
         "power": round(power_w, 1),
@@ -237,6 +240,12 @@ def poll_thor_v2(miner: dict) -> dict | None:
     freq = int(st.get("frequency") or 0)
     exp_ghs = round(freq * 13.89, 2) if freq > 0 else 10000.0
 
+    raw_model = str(d_info.get("device_model") or d_info.get("model") or "").strip()
+    if not raw_model or ("thor" in raw_model.lower() and "p2" in raw_model.lower()):
+        model_name = "ThorP2"
+    else:
+        model_name = raw_model
+
     rej_reasons = []
     for key, label in (
         ("stale_share_errors", "Stale"),
@@ -255,6 +264,8 @@ def poll_thor_v2(miner: dict) -> dict | None:
 
     payload = {
         "hostname": miner["name"],
+        "deviceModel": model_name,
+        "boardVersion": model_name,
         "ASICModel": d_info.get("chip_type") or "BM1373",
         "asicCount": chips,
         "hashRate": round(ghs, 2),
@@ -328,6 +339,7 @@ def make_handler(port: int, miner_name: str):
                 with CACHE_LOCK:
                     data = CACHE.get(port) or {}
                 body = json.dumps({
+                    "deviceModel": data.get("deviceModel", miner_name),
                     "ASICModel": data.get("ASICModel", miner_name),
                     "asicCount": data.get("asicCount", 1),
                 }).encode("utf-8")
