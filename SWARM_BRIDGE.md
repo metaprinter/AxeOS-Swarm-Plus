@@ -10,7 +10,7 @@ Swarm table alongside native Bitaxe and NerdQAxe devices.
 > * **Requires an Always-On Host:** The bridge runs as a local HTTP server on a computer
 >   on your network (such as an old Mac Mini, Linux server, or Raspberry Pi). That
 >   machine must stay powered on and awake—if it sleeps or stops the script, bridged
->   miners will appear stale or offline.
+>   miners will appear dimmed and marked `(Offline · retrying...)`.
 > * **Command-Line Comfort Required:** Setup involves editing a Python configuration
 >   file and running commands in a terminal.
 > * **Tested Compatibility:** Only tested with **Canaan Avalon Nano 3S** (`AvalonOS` /
@@ -28,7 +28,8 @@ Swarm table alongside native Bitaxe and NerdQAxe devices.
    * `"thor_v2"` targets are queried over HTTP (`/v2/miner/status`, `/v2/device/info`,
      `/v2/device/status`).
 2. `swarm_bridge.py` normalizes hashrate (`GH/s`), power (`W`), temperatures (`°C`), fan
-   speeds (`RPM` and `%`), share counts, best difficulty, and network latency into
+   speeds (`RPM` and `%`), share counts, best difficulty, ASIC chip metadata
+   (`AvalonNano3S` / `12x A3197S` and `ThorP2` / `2x BM1373`), and network latency into
    AxeOS's `/api/system/info` and `/api/system/asic` JSON format.
 3. Each configured miner is served on its own local port (`8001`, `8002`, etc.) with
    `Access-Control-Allow-Origin: *` headers so any browser on your LAN can fetch
@@ -48,7 +49,7 @@ standard library):
 ~~~bash
 python3 --version
 mkdir -p ~/swarm-bridge
-curl -fsSL [https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/swarm_bridge.py](https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/swarm_bridge.py) -o ~/swarm-bridge/swarm_bridge.py
+curl -fsSL https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/swarm_bridge.py -o ~/swarm-bridge/swarm_bridge.py
 ~~~
 
 ---
@@ -102,7 +103,7 @@ Open a second terminal tab and verify that the translated JSON endpoint responds
 cleanly:
 
 ~~~bash
-curl -s [http://127.0.0.1:8001/api/system/info](http://127.0.0.1:8001/api/system/info) | python3 -m json.tool
+curl -s http://127.0.0.1:8001/api/system/info | python3 -m json.tool
 ~~~
 
 If you see JSON containing `"hostname"`, `"hashRate"`, `"power"`, and `"temp"`, the
@@ -117,9 +118,13 @@ bridge is working.
 2. Click `+ Bridge` in the top-right command bar near **Show Controls**.
 3. Paste one or more comma-separated `host-ip:port` addresses printed in Step 3 (for
    example, `192.168.1.50:8001, 192.168.1.50:8002, 192.168.1.50:8003`) and click **OK**.
-4. Bridged rows appear in the table, fold into the top summary cards and Best/Worst
-   pills, and sort alongside native AxeOS miners. Click the `✕` next to a bridged
-   address at any time to remove it.
+4. Bridged rows appear in the table with right-aligned status dots, fold into the top
+   summary cards and Best/Worst pills, add their ASIC chip types to the footer legend,
+   and sort alongside native AxeOS miners. Click the `✕` next to a bridged address at
+   any time to remove it.
+5. If the bridge stops, offline bridged rows automatically dim across every column,
+   show `(Offline · retrying...)`, drop out of live fleet totals, and fast-retry every
+   3.5 seconds in the background so they snap back immediately once the bridge returns.
 
 *(Note: Bridged addresses are stored under a separate `sp_bridges` key in your
 browser's `localStorage` so AxeOS's native `SWARM_DATA` list is never modified.)*
@@ -136,37 +141,122 @@ restarts automatically on reboot.
 
 1. Prevent your Mac from sleeping while plugged in (**System Settings → Energy** or
    **Displays → Advanced → Prevent automatic sleeping when the display is off**).
-2. Generate the user `LaunchAgent` plist and load the background service:
+2. Generate the user `LaunchAgent` plist (with `ThrottleInterval` set to `1` second for
+   fast manual restarts) and load the background service:
 
 ~~~bash
 mkdir -p ~/Library/LaunchAgents
-python3 -c 'import os, plistlib; h = os.path.expanduser("~"); plistlib.dump({"Label": "com.local.swarm-bridge", "ProgramArguments": ["/usr/bin/python3", f"{h}/swarm-bridge/swarm_bridge.py"], "RunAtLoad": True, "KeepAlive": True}, open(f"{h}/Library/LaunchAgents/com.local.swarm-bridge.plist", "wb"))'
-launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist
+python3 -c 'import os, plistlib; h = os.path.expanduser("~"); plistlib.dump({"Label": "com.local.swarm-bridge", "ProgramArguments": ["/usr/bin/python3", f"{h}/swarm-bridge/swarm_bridge.py"], "RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 1}, open(f"{h}/Library/LaunchAgents/com.local.swarm-bridge.plist", "wb"))'
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.local.swarm-bridge.plist
 ~~~
 
 3. **Verify the background service is running:**
 
 ~~~bash
-launchctl list | grep swarm-bridge && curl -s [http://127.0.0.1:8001/api/system/info](http://127.0.0.1:8001/api/system/info)
+pgrep -fl swarm_bridge.py && curl -s http://127.0.0.1:8001/api/system/info
 ~~~
 
-   You should see a numeric process ID next to `com.local.swarm-bridge` followed by the
-   JSON telemetry for your first configured miner.
+   You should see the active Python process ID followed by the JSON telemetry for your
+   first configured miner.
 
 4. **Managing the service later:**
-   * Stop/unload: `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
-   * Reload after editing `swarm_bridge.py`:
-     `launchctl unload ~/Library/LaunchAgents/com.local.swarm-bridge.plist && launchctl load ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
+   * Stop: `launchctl bootout gui/$(id -u)/com.local.swarm-bridge`
+   * Start / reload after editing `swarm_bridge.py`:
+     `launchctl bootout gui/$(id -u)/com.local.swarm-bridge 2>/dev/null; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
 
-#### Optional Tip: One-Click macOS Menu Bar Toggle
+#### Optional Tip: One-Click macOS Menu Bar Controller (`SwarmBridgeMenu.app`)
 
-If you prefer starting, stopping, or restarting the background bridge from the macOS
-menu bar instead of opening Terminal, compile this lightweight native status bar
-helper (`⛏️ ON` / `⛏️ OFF`) using Apple's Command Line Tools (`swiftc`):
+If you prefer starting, restarting, or stopping the background bridge from the macOS
+menu bar instead of opening Terminal, compile this native status bar helper into
+`/Applications/SwarmBridgeMenu.app` with a matching pickaxe app icon (`AppIcon.icns`):
+
+* **Immediate Startup Feedback (`⛏️ Starting...`):** Clicking **Start Bridge** switches
+  the menu bar icon to `⛏️ Starting...` immediately, tears down any stale process,
+  re-bootstraps the `LaunchAgent`, and verifies that your first configured bridge HTTP
+  port in `~/swarm-bridge/swarm_bridge.py` is actively accepting connections before
+  switching to **`⛏️ ON`**.
+* **Clean Start / Restart in One Action:** Clicking **Start Bridge** while the bridge
+  is already running cleanly restarts the background service with a fresh PID.
 
 ~~~bash
-mkdir -p ~/Applications/SwarmBridgeMenu.app/Contents/MacOS
-python3 -c 'import os, plistlib; h = os.path.expanduser("~"); plistlib.dump({"CFBundleExecutable": "SwarmBridgeMenu", "CFBundleIdentifier": "com.local.swarm-bridge-menu", "CFBundleName": "SwarmBridgeMenu", "LSUIElement": True}, open(f"{h}/Applications/SwarmBridgeMenu.app/Contents/Info.plist", "wb"))'
+mkdir -p /Applications/SwarmBridgeMenu.app/Contents/MacOS /Applications/SwarmBridgeMenu.app/Contents/Resources
+
+cat << 'EOF' > /tmp/make_icon.swift
+import Cocoa
+
+let size = 1024
+guard let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: size,
+    pixelsHigh: size,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+) else { exit(1) }
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+
+let inset: CGFloat = 100
+let rect = NSRect(x: inset, y: inset, width: CGFloat(size) - inset * 2, height: CGFloat(size) - inset * 2)
+let path = NSBezierPath(roundedRect: rect, xRadius: 185, yRadius: 185)
+
+NSColor(calibratedRed: 0.06, green: 0.09, blue: 0.14, alpha: 1.0).setFill()
+path.fill()
+
+NSColor(calibratedRed: 0.97, green: 0.58, blue: 0.10, alpha: 0.65).setStroke()
+path.lineWidth = 14
+path.stroke()
+
+let str = "⛏️" as NSString
+let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 520)]
+let textSize = str.size(withAttributes: attrs)
+str.draw(
+    at: NSPoint(x: (CGFloat(size) - textSize.width) / 2.0, y: (CGFloat(size) - textSize.height) / 2.0 - 10),
+    withAttributes: attrs
+)
+
+NSGraphicsContext.restoreGraphicsState()
+
+if let png = rep.representation(using: .png, properties: [:]) {
+    try png.write(to: URL(fileURLWithPath: "/tmp/SwarmBridgeIcon.png"))
+}
+EOF
+
+swift /tmp/make_icon.swift
+rm -rf /tmp/SwarmBridge.iconset && mkdir -p /tmp/SwarmBridge.iconset
+for sz in 16 32 128 256 512; do
+    sips -z $sz $sz /tmp/SwarmBridgeIcon.png --out /tmp/SwarmBridge.iconset/icon_${sz}x${sz}.png >/dev/null
+    sz2=$((sz * 2))
+    sips -z $sz2 $sz2 /tmp/SwarmBridgeIcon.png --out /tmp/SwarmBridge.iconset/icon_${sz}x${sz}@2x.png >/dev/null
+done
+iconutil -c icns /tmp/SwarmBridge.iconset -o /Applications/SwarmBridgeMenu.app/Contents/Resources/AppIcon.icns
+rm -rf /tmp/SwarmBridge.iconset /tmp/SwarmBridgeIcon.png /tmp/make_icon.swift
+
+cat << 'EOF' > /Applications/SwarmBridgeMenu.app/Contents/Info.plist
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>SwarmBridgeMenu</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.local.swarm-bridge-menu</string>
+    <key>CFBundleName</key>
+    <string>SwarmBridgeMenu</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>
+EOF
 
 cat << 'EOF' > ~/swarm-bridge/SwarmBridgeMenu.swift
 import Cocoa
@@ -174,10 +264,31 @@ import Cocoa
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     var statusMenuItem: NSMenuItem!
-    var toggleMenuItem: NSMenuItem!
-    var restartMenuItem: NSMenuItem!
-    let plistPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/com.local.swarm-bridge.plist")
+    var startMenuItem: NSMenuItem!
+    var stopMenuItem: NSMenuItem!
+    var isStarting = false
+    let home = NSHomeDirectory()
     let label = "com.local.swarm-bridge"
+    let uid = String(getuid())
+
+    var plistPath: String {
+        return (home as NSString).appendingPathComponent("Library/LaunchAgents/com.local.swarm-bridge.plist")
+    }
+
+    var scriptPath: String {
+        return (home as NSString).appendingPathComponent("swarm-bridge/swarm_bridge.py")
+    }
+
+    func detectFirstPort() -> Int {
+        guard let text = try? String(contentsOfFile: scriptPath, encoding: .utf8),
+              let regex = try? NSRegularExpression(pattern: #"["']port["']\s*:\s*(\d+)"#),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(match.range(at: 1), in: text),
+              let port = Int(text[range]) else {
+            return 8001
+        }
+        return port
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -188,13 +299,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(statusMenuItem)
         menu.addItem(NSMenuItem.separator())
 
-        toggleMenuItem = NSMenuItem(title: "Stop Bridge", action: #selector(toggleBridge), keyEquivalent: "")
-        toggleMenuItem.target = self
-        menu.addItem(toggleMenuItem)
+        startMenuItem = NSMenuItem(title: "Start Bridge", action: #selector(startBridge), keyEquivalent: "s")
+        startMenuItem.target = self
+        menu.addItem(startMenuItem)
 
-        restartMenuItem = NSMenuItem(title: "Restart Bridge", action: #selector(restartBridge), keyEquivalent: "r")
-        restartMenuItem.target = self
-        menu.addItem(restartMenuItem)
+        stopMenuItem = NSMenuItem(title: "Stop Bridge", action: #selector(stopBridge), keyEquivalent: "")
+        stopMenuItem.target = self
+        menu.addItem(stopMenuItem)
 
         menu.addItem(NSMenuItem.separator())
         let quitItem = NSMenuItem(title: "Quit Menu Icon", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -202,63 +313,109 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         statusItem.menu = menu
         refreshStatus()
-        Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
-            self?.refreshStatus()
+        Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            guard let self = self, !self.isStarting else { return }
+            self.refreshStatus()
         }
     }
 
-    func isRunning() -> Bool {
+    @discardableResult
+    func runCmd(_ path: String, _ args: [String]) -> (Int32, String) {
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        task.arguments = ["list"]
+        task.executableURL = URL(fileURLWithPath: path)
+        task.arguments = args
         let pipe = Pipe()
         task.standardOutput = pipe
+        task.standardError = pipe
         try? task.run()
         task.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        let output = String(data: data, encoding: .utf8) ?? ""
-        for line in output.components(separatedBy: "\n") where line.contains(label) {
-            let cols = line.split(separator: "\t")
-            if let pid = cols.first, pid != "-" {
-                return true
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return (task.terminationStatus, out)
+    }
+
+    func isProcessRunning() -> Bool {
+        let (code, out) = runCmd("/usr/bin/pgrep", ["-f", "swarm_bridge.py"])
+        return code == 0 && !out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func isHttpReady() -> Bool {
+        let port = detectFirstPort()
+        guard let url = URL(string: "http://127.0.0.1:\(port)/api/system/info") else { return false }
+        let sem = DispatchSemaphore(value: 0)
+        var ready = false
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 0.8
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            if let http = resp as? HTTPURLResponse, (200...599).contains(http.statusCode) {
+                ready = true
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + 1.0)
+        return ready
+    }
+
+    func isBridgeOnline() -> Bool {
+        return isProcessRunning() && isHttpReady()
+    }
+
+    func teardownService() {
+        runCmd("/bin/launchctl", ["bootout", "gui/\(uid)/\(label)"])
+        runCmd("/usr/bin/pkill", ["-f", "swarm_bridge.py"])
+    }
+
+    @objc func startBridge() {
+        guard !isStarting else { return }
+        isStarting = true
+        statusItem.button?.title = "⛏️ Starting..."
+        statusMenuItem.title = "Bridge: Starting..."
+        startMenuItem.isEnabled = false
+        stopMenuItem.isEnabled = false
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.teardownService()
+            Thread.sleep(forTimeInterval: 0.35)
+            self.runCmd("/bin/launchctl", ["enable", "gui/\(self.uid)/\(self.label)"])
+            self.runCmd("/bin/launchctl", ["bootstrap", "gui/\(self.uid)", self.plistPath])
+            self.runCmd("/bin/launchctl", ["kickstart", "-k", "gui/\(self.uid)/\(self.label)"])
+
+            for _ in 0..<30 {
+                if self.isBridgeOnline() {
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+
+            DispatchQueue.main.async {
+                self.isStarting = false
+                self.refreshStatus()
             }
         }
-        return false
     }
 
-    func runLaunchctl(_ args: [String]) {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        task.arguments = args
-        try? task.run()
-        task.waitUntilExit()
-    }
+    @objc func stopBridge() {
+        guard !isStarting else { return }
+        statusItem.button?.title = "⛏️ Stopping..."
+        statusMenuItem.title = "Bridge: Stopping..."
+        startMenuItem.isEnabled = false
+        stopMenuItem.isEnabled = false
 
-    @objc func toggleBridge() {
-        if isRunning() {
-            runLaunchctl(["unload", plistPath])
-        } else {
-            runLaunchctl(["load", plistPath])
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-            self.refreshStatus()
-        }
-    }
-
-    @objc func restartBridge() {
-        runLaunchctl(["unload", plistPath])
-        runLaunchctl(["load", plistPath])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.refreshStatus()
+        DispatchQueue.global(qos: .userInitiated).async {
+            self.teardownService()
+            Thread.sleep(forTimeInterval: 0.4)
+            DispatchQueue.main.async {
+                self.refreshStatus()
+            }
         }
     }
 
     func refreshStatus() {
-        let running = isRunning()
+        guard !isStarting else { return }
+        let running = isBridgeOnline()
         statusItem.button?.title = running ? "⛏️ ON" : "⛏️ OFF"
         statusMenuItem.title = running ? "Bridge: Running" : "Bridge: Stopped"
-        toggleMenuItem.title = running ? "Stop Bridge" : "Start Bridge"
-        restartMenuItem.isEnabled = running
+        startMenuItem.isEnabled = true
+        stopMenuItem.isEnabled = running
     }
 }
 
@@ -269,13 +426,13 @@ app.delegate = delegate
 app.run()
 EOF
 
-swiftc -framework Cocoa ~/swarm-bridge/SwarmBridgeMenu.swift -o ~/Applications/SwarmBridgeMenu.app/Contents/MacOS/SwarmBridgeMenu
-open ~/Applications/SwarmBridgeMenu.app
+swiftc -framework Cocoa ~/swarm-bridge/SwarmBridgeMenu.swift -o /Applications/SwarmBridgeMenu.app/Contents/MacOS/SwarmBridgeMenu
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/SwarmBridgeMenu.app
+open /Applications/SwarmBridgeMenu.app
 ~~~
 
 To launch the menu bar icon automatically whenever you log in, open **System Settings →
-General → Login Items**, click `+`, and select `SwarmBridgeMenu` from your user
-`Applications` folder.
+General → Login Items**, click `+`, and select `SwarmBridgeMenu` from `/Applications`.
 
 ### Option B: Linux / Raspberry Pi (`systemd`)
 
@@ -318,6 +475,7 @@ sudo systemctl enable --now swarm-bridge.service
 * **`curl` works on `127.0.0.1`, but another computer cannot connect:** Check your
   bridge host's firewall settings (on macOS, **System Settings → Network → Firewall**—allow
   incoming connections for `python3` or disable stealth blocking on your local LAN).
-* **Bridged rows dim or show stale tooltips:** The browser could not reach your bridge
-  host on the last 45-second poll cycle. Verify the host machine did not go to sleep
-  and that the background service is still running.
+* **Bridged rows dim and show `(Offline · retrying...)`:** The browser could not reach
+  your bridge host on the last poll cycle. Verify the host machine did not go to sleep
+  and that the background service is running (`⛏️ ON`); once restarted, the dashboard
+  automatically reconnects within ~3.5 seconds.
