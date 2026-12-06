@@ -45,9 +45,10 @@ NerdQAxe, etc.) with no background scripts required. If you also run non-AxeOS m
   restyles the four summary cards to match the command bar, and hides the left sidebar,
   filter/view bar, bottom scan bar, and per-row action buttons (`Edit`, `Pause`,
   `Restart`, `Identify`, `Remove`).
-* **On-Demand Control Restore:** Click **Show Controls** in the top-right corner of the
-  AxeOS Swarm+ bar at any time to restore all native AxeOS navigation and row action
-  buttons.
+* **On-Demand Refresh & Control Restore:** Click **`↻`** to poll all miners on demand
+  (the dashboard also auto-polls whenever the browser tab regains focus), or click
+  **Show Controls** in the top-right corner of the AxeOS Swarm+ bar to restore native
+  AxeOS navigation and row action buttons.
 * **Fleet Efficiency (`J/TH`):** Live aggregate power efficiency (`Total Watts ÷ Total TH/s`).
 * **Energy & Thermal Output:** Displays daily power consumption (`kWh/d`), estimated
   daily electricity cost (with an inline editable `/kWh` rate saved to `localStorage`),
@@ -150,13 +151,21 @@ dashboard, stock AxeOS validates plain IPv4 addresses without `:port` suffixes.
 **AxeOS Swarm+** adds a **`+ Bridge`** button (stored in its own `sp_bridges` key so
 native `SWARM_DATA` stays clean) paired with **[swarm_bridge.py](./swarm_bridge.py)**—a
 zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-compatible
-`/api/system/info` endpoints with CORS enabled.
+`/api/system/info` and `/api/system/asic` endpoints with CORS enabled:
+
+* **Bridged ASIC Chip Legend:** Automatically appends deduplicated bridged chip entries
+  (such as `AvalonNano3S (12x A3197S)` and `ThorP2 (2x BM1373)`) to the bottom Swarm
+  legend in a single centered desktop row (stacked on mobile) with matching dot colors.
+* **Offline Detection & Fast Recovery:** If a bridged endpoint goes offline, the entire
+  row dims, displays `(Offline · retrying...)`, excludes stale numbers from fleet totals,
+  and polls only offline bridged ports every 3.5 seconds so they recover automatically
+  without adding load to native AxeOS devices.
 
 > **Caution & Requirements:**
 > * **Always-On Host Required:** `swarm_bridge.py` must run continuously on a computer
 >   that stays awake on your local network (such as an old Mac Mini, Linux machine, or
 >   Raspberry Pi). If that host goes to sleep or stops the script, bridged rows will
->   show as stale/offline.
+>   dim and show `(Offline · retrying...)`.
 > * **Command-Line Setup:** Installing and configuring the bridge requires editing a
 >   Python configuration list and running commands from a terminal. Only attempt this
 >   add-on if you are comfortable working on the command line.
@@ -166,8 +175,9 @@ zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-comp
 >   using `"type": "cgminer"`, but token layouts vary by firmware and are currently
 >   untested.
 
-For full step-by-step setup, verification commands, and background auto-start guides
-(`launchd` on macOS and `systemd` on Linux), see **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**.
+For full step-by-step setup, verification commands, background auto-start guides
+(`launchd` on macOS and `systemd` on Linux), and the optional macOS menu bar controller
+(`SwarmBridgeMenu.app`), see **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**.
 
 ---
 
