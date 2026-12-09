@@ -22,6 +22,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 # Edit MINERS with your own miner names, LAN IPs, local bridge ports, and types:
 #   "cgminer" -> Canaan Avalon Nano 3S (CGMiner TCP API on port 4028)
 #   "thor_v2" -> Hammer Miner Thor P2  (THOR OS v2 HTTP REST API)
+# Optional "url" key overrides the dashboard link in AxeOS Swarm+ (set "" to disable):
+#   "thor_v2" defaults to "http://<ip>/#/dashboard"
+#   "cgminer" defaults to "http://<ip>"
 MINERS = [
     {"name": "AvalonNano3S-1", "ip": "192.168.1.101", "port": 8001, "type": "cgminer"},
     {"name": "AvalonNano3S-2", "ip": "192.168.1.102", "port": 8002, "type": "cgminer"},
@@ -33,6 +36,17 @@ POLL_INTERVAL = 5.0  # Seconds between background polls
 
 CACHE = {}
 CACHE_LOCK = threading.Lock()
+
+
+def build_web_url(miner: dict) -> str:
+    if "url" in miner:
+        return str(miner["url"] or "").strip()
+    ip = str(miner.get("ip") or "").strip()
+    if not ip:
+        return ""
+    if miner.get("type") == "thor_v2":
+        return f"http://{ip}/#/dashboard"
+    return f"http://{ip}"
 
 
 def fmt_diff(val: float) -> str:
@@ -172,6 +186,7 @@ def poll_avalon(miner: dict) -> dict | None:
 
     return {
         "hostname": miner["name"],
+        "webURL": build_web_url(miner),
         "deviceModel": "AvalonNano3S",
         "boardVersion": "AvalonNano3S",
         "ASICModel": "A3197S",
@@ -264,6 +279,7 @@ def poll_thor_v2(miner: dict) -> dict | None:
 
     payload = {
         "hostname": miner["name"],
+        "webURL": build_web_url(miner),
         "deviceModel": model_name,
         "boardVersion": model_name,
         "ASICModel": d_info.get("chip_type") or "BM1373",
