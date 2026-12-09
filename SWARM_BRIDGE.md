@@ -56,15 +56,20 @@ curl -fsSL https://raw.githubusercontent.com/metaprinter/AxeOS-Swarm-Plus/main/s
 
 ## Step 2: Configure Your Miners
 
-`swarm_bridge.py` ships with generic placeholder IP addresses. Open
-`~/swarm-bridge/swarm_bridge.py` in your preferred terminal editor
-(`nano ~/swarm-bridge/swarm_bridge.py`) and edit the `MINERS` list near the top of the
-file:
+`swarm_bridge.py` ships with three generic placeholder entries as examples. **Add or
+remove as many miners as you own** by copying and pasting additional lines—or
+deleting the unused placeholder rows—inside the `MINERS` list (just make sure every
+entry ends with a comma and uses a unique `port` number).
+
+Open `~/swarm-bridge/swarm_bridge.py` in your preferred terminal editor
+(`nano ~/swarm-bridge/swarm_bridge.py`) and edit `MINERS` near the top of the file:
 
 ~~~python
+# Add, duplicate, or delete rows below to match the exact number of miners you run.
+# Each miner needs a unique "port" (8001, 8002, 8003, 8004, ...).
 MINERS = [
     {"name": "AvalonNano3S-1", "ip": "192.168.1.101", "port": 8001, "type": "cgminer"},
-    {"name": "AvalonNano3S-2", "ip": "192.168.1.102", "port": 8002, "type": "cgminer"},
+    {"name": "AvalonNano3S-2", "ip": "192.168.1.102", "port": 8002, "type": "cgminer", "url": ""},
     {"name": "ThorP2",         "ip": "192.168.1.110", "port": 8003, "type": "thor_v2"},
 ]
 ~~~
@@ -74,9 +79,17 @@ MINERS = [
 * **`ip`:** The miner's local LAN IP address (assign DHCP reservations on your router
   so these IPs do not change).
 * **`port`:** A unique unused TCP port on your bridge host (`8001`, `8002`, `8003`,
-  etc.).
+  `8004`, etc.). Increment by 1 for each additional miner you paste in.
 * **`type`:** Use `"cgminer"` for Canaan Avalon Nano 3S (`AvalonOS`) or `"thor_v2"` for
   Hammer Miner Thor P2 (`THOR OS v2`).
+* **`url` *(optional)*:** Controls where clicking the miner's hostname in AxeOS Swarm+
+  opens:
+  * If omitted on `"thor_v2"`, defaults to `http://<ip>/#/dashboard`.
+  * If omitted on `"cgminer"`, defaults to `http://<ip>`.
+  * Set `"url": ""` (as shown on `AvalonNano3S-2` above) to disable the hyperlink and
+    render the hostname as plain text—useful for Avalon Nano 3S units managed via the
+    mobile app.
+  * Set `"url": "http://192.168.1.172/#/dashboard"` to specify any custom URL.
 
 Save and exit (`Ctrl + O`, `Enter`, `Ctrl + X` in `nano`).
 
