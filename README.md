@@ -81,12 +81,14 @@ hardware diagnostics into native hover tooltips across the dashboard:
     percentage (`0.000%`), pool rejection reasons (when reported), and how pool-side
     stale/network rejections differ from hardware errors.
   * Hovering over **err** under **Hashrate** explains ASIC die bit-flip errors and lists
-    per-chip hardware error counters (`hashrateMonitor.asics`) when exposed by firmware.
+    per-chip hardware error counters (`hashrateMonitor.asics`) when exposed by firmware
+    (including 12-chip `C_00_01` counters on Avalon Nano 3S via `swarm_bridge.py`).
 * **Per-Miner Hardware & Pool Diagnostics:** Hovering over any row's **Efficiency & Tuning**
   cell surfaces live board telemetry from `/api/system/info`:
   * **Core Voltage & Droop:** Set `Vcore` vs. actual measured `Vcore` (`mV`) and
     calculated millivolt droop.
-  * **Input Power Rail:** Board input voltage (`V`) and current draw (`A`).
+  * **Input Power Rail:** Board DC input voltage (`V`) and estimated/measured input
+    current draw (`A`).
   * **Controller Memory:** Live **ESP32 Free Heap (`KB`)** to spot memory leaks before a
     board locks up.
   * **Active Pool:** Connected Stratum host URL and port.
@@ -150,9 +152,26 @@ If you also want to monitor **Avalon** or **Thor** miners inside your AxeOS Swar
 dashboard, stock AxeOS validates plain IPv4 addresses without `:port` suffixes.
 **AxeOS Swarm+** adds a **`+ Bridge`** button (stored in its own `sp_bridges` key so
 native `SWARM_DATA` stays clean) paired with **[swarm_bridge.py](./swarm_bridge.py)**—a
-zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-compatible
-`/api/system/info` and `/api/system/asic` endpoints with CORS enabled:
+zero-dependency **Python 3.7+** script that translates non-AxeOS miners into
+AxeOS-compatible `/api/system/info` and `/api/system/asic` endpoints with CORS enabled:
 
+* **Smart Device Dashboard Links (`webURL`):** Clicking a bridged miner's hostname opens
+  its actual local LAN UI (`http://<ip>/#/dashboard` for Thor P2, `http://<ip>` for
+  Avalon Nano 3S, or plain non-clickable text when `"url": ""` is set in `MINERS`)
+  instead of the raw bridge JSON port.
+* **Persistent All-Time Best Diffs (`best_diffs.json`):** Atomically tracks each
+  bridged miner's lifetime high-water-mark `bestDiff` across reboots and bridge restarts
+  while keeping `bestSessionDiff` on the live session counter (optional pre-seeding via
+  `best_diffs.example.json` using raw numbers or SI strings like `"80.71G"`).
+* **Deep Avalon Nano 3S Telemetry (`estats("all")`):** Queries `estats` with
+  `"parameter": "all"` (with fallback to `estats`/`stats`) to compute dynamic
+  `expectedHashrate` from `Freq`, chip count (`TA`), and `PLL0` core counts, expose real
+  `DH` hardware error %, populate 12-chip `C_00_01` error counters
+  (`hashrateMonitor.asics`) in the `err` hover tooltip, and report accurate `PS[2]` DC
+  input rail voltage and calculated current.
+* **Accurate Thor P2 Input Rail Telemetry:** Derives DC input current from
+  `power / input_voltage` so the **Efficiency & Tuning** tooltip reflects the real 12 V
+  input rail draw rather than low-voltage core rail amps.
 * **Bridged ASIC Chip Legend:** Automatically appends deduplicated bridged chip entries
   (such as `AvalonNano3S (12x A3197S)` and `ThorP2 (2x BM1373)`) to the bottom Swarm
   legend in a single centered desktop row (stacked on mobile) with matching dot colors.
@@ -166,6 +185,9 @@ zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-comp
 >   that stays awake on your local network (such as an old Mac Mini, Linux machine, or
 >   Raspberry Pi). If that host goes to sleep or stops the script, bridged rows will
 >   dim and show `(Offline · retrying...)`.
+> * **Minimum Python Version:** Requires **Python 3.7+** (zero third-party `pip`
+>   packages). Tested on macOS stock `/usr/bin/python3` (`3.9.x`). If installing fresh,
+>   use a currently supported release (**Python 3.11+**).
 > * **Command-Line Setup:** Installing and configuring the bridge requires editing a
 >   Python configuration list and running commands from a terminal. Only attempt this
 >   add-on if you are comfortable working on the command line.
@@ -175,9 +197,10 @@ zero-dependency Python 3 script that translates non-AxeOS miners into AxeOS-comp
 >   using `"type": "cgminer"`, but token layouts vary by firmware and are currently
 >   untested.
 
-For full step-by-step setup, verification commands, background auto-start guides
-(`launchd` on macOS and `systemd` on Linux), and the optional macOS menu bar controller
-(`SwarmBridgeMenu.app`), see **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**.
+For full step-by-step setup, optional `best_diffs.json` pre-seeding, verification
+commands, background auto-start guides (`launchd` on macOS and `systemd` on Linux), and
+the optional macOS menu bar controller (`SwarmBridgeMenu.app`), see
+**[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**.
 
 ---
 
@@ -205,8 +228,8 @@ Tested in **Chrome**, **Firefox**, and **Safari**.
    **[SWARM_BRIDGE.md](./SWARM_BRIDGE.md)**).
 5. Hover over any **Best/Worst** superlative card to inspect the underlying formula and
    values, or hover over **Rej %**, **err**, and **Efficiency & Tuning** cells for share
-   rejection details, ASIC error counters, Vcore droop, input rail voltage, ESP32 free
-   heap, and Stratum pool details.
+   rejection details, per-chip ASIC error counters, Vcore droop, input rail voltage and
+   current, ESP32 free heap, and Stratum pool details.
 6. **Performance Tip:** Host the Swarm tab from a lower-load single-chip miner rather
    than a heavily overclocked multi-chip miner so the ESP32 web server has plenty of
    free socket headroom.

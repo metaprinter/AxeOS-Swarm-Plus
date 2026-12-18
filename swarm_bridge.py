@@ -7,10 +7,15 @@ Translates non-AxeOS miners into AxeOS-compatible /api/system/info and
   - Hammer Miner Thor P2  (THOR OS v2 HTTP REST API)
 
 Zero third-party dependencies — runs on stock Python 3 (macOS / Linux / Windows).
+Persists all-time best share difficulty per miner in best_diffs.json next to
+this script so bestDiff survives miner reboots and bridge restarts. Users can
+optionally pre-seed historical highs using numeric values or SI strings (e.g.
+"80.71G", "124.95 G", "1.25T") keyed by each miner's exact "name" in MINERS.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import socket
 import threading
@@ -32,10 +37,78 @@ MINERS = [
 ]
 
 POLL_INTERVAL = 5.0  # Seconds between background polls
+BEST_DIFFS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "best_diffs.json")
 # -----------------------------------------------------------------------------
 
 CACHE = {}
 CACHE_LOCK = threading.Lock()
+BEST_DIFFS: dict[str, float] = {}
+BEST_DIFFS_LOCK = threading.Lock()
+
+
+def parse_diff_val(val) -> float:
+    if val is None or isinstance(val, bool):
+        return 0.0
+    if isinstance(val, (int, float)):
+        return float(val) if val > 0 else 0.0
+    s = str(val).strip().replace(",", "")
+    if not s:
+        return 0.0
+    m = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*([KMGTP])?$", s, re.I)
+    if not m:
+        return 0.0
+    num = float(m.group(1))
+    unit = (m.group(2) or "").upper()
+    mult = {"": 1.0, "K": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "P": 1e15}[unit]
+    return num * mult
+
+
+def load_best_diffs() -> None:
+    if not os.path.exists(BEST_DIFFS_FILE):
+        return
+    try:
+        with open(BEST_DIFFS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return
+        with BEST_DIFFS_LOCK:
+            for k, v in raw.items():
+                parsed = parse_diff_val(v)
+                if parsed > 0:
+                    BEST_DIFFS[str(k)] = max(BEST_DIFFS.get(str(k), 0.0), parsed)
+    except Exception:
+        pass
+
+
+def save_best_diffs(snapshot: dict[str, float]) -> None:
+    tmp_path = BEST_DIFFS_FILE + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(snapshot, f, indent=2, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp_path, BEST_DIFFS_FILE)
+    except Exception:
+        try:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        except OSError:
+            pass
+
+
+def update_best_diff(name: str, live_val: float) -> float:
+    live = float(live_val) if live_val and live_val > 0 else 0.0
+    snapshot = None
+    with BEST_DIFFS_LOCK:
+        prev = BEST_DIFFS.get(name, 0.0)
+        if live > prev:
+            BEST_DIFFS[name] = live
+            snapshot = dict(BEST_DIFFS)
+            best = live
+        else:
+            best = max(prev, live)
+    if snapshot is not None:
+        save_best_diffs(snapshot)
+    return best
 
 
 def build_web_url(miner: dict) -> str:
@@ -69,8 +142,11 @@ def http_get_json(url: str, timeout: float = 2.5) -> dict:
         return json.loads(resp.read().decode("utf-8", errors="ignore"))
 
 
-def cgminer_cmd(ip: str, command: str, port: int = 4028, timeout: float = 2.0) -> dict:
-    payload = json.dumps({"command": command}).encode("utf-8")
+def cgminer_cmd(ip: str, command: str, port: int = 4028, timeout: float = 2.0, parameter: str | None = None) -> dict:
+    req: dict = {"command": command}
+    if parameter is not None:
+        req["parameter"] = parameter
+    payload = json.dumps(req).encode("utf-8")
     with socket.create_connection((ip, port), timeout=timeout) as sock:
         sock.sendall(payload)
         chunks = []
@@ -106,7 +182,10 @@ def poll_avalon(miner: dict) -> dict | None:
     t0 = time.monotonic()
     try:
         summary_res = cgminer_cmd(ip, "summary")
-        estats_res = cgminer_cmd(ip, "estats")
+        try:
+            estats_res = cgminer_cmd(ip, "estats", parameter="all")
+        except Exception:
+            estats_res = cgminer_cmd(ip, "estats")
         pools_res = cgminer_cmd(ip, "pools")
         ver_res = cgminer_cmd(ip, "version")
     except Exception:
@@ -119,11 +198,14 @@ def poll_avalon(miner: dict) -> dict | None:
 
     stats_list = estats_res.get("STATS") or estats_res.get("ESTATS") or []
     if not stats_list:
-        try:
-            stats_res = cgminer_cmd(ip, "stats")
-            stats_list = stats_res.get("STATS") or stats_res.get("ESTATS") or []
-        except Exception:
-            pass
+        for fallback_cmd in ("estats", "stats"):
+            try:
+                stats_res = cgminer_cmd(ip, fallback_cmd)
+                stats_list = stats_res.get("STATS") or stats_res.get("ESTATS") or []
+                if stats_list:
+                    break
+            except Exception:
+                pass
 
     mm_raw = ""
     for entry in stats_list:
@@ -152,10 +234,12 @@ def poll_avalon(miner: dict) -> dict | None:
                 if len(ps) > idx and ps[idx] > 0:
                     power_w = float(ps[idx])
                     break
-        if len(ps) >= 2 and ps[1] > 0:
+        if len(ps) > 2 and 10000 <= ps[2] <= 60000:
+            vin_mv = ps[2]
+        elif len(ps) >= 2 and ps[1] > 0:
             vin_mv = ps[1] * 10
-        if len(ps) >= 4 and ps[3] > 0:
-            current_ma = ps[3] * 100
+        if power_w > 0 and vin_mv > 0:
+            current_ma = round((power_w / (vin_mv / 1000.0)) * 1000)
 
     temp_chip = round(_first_float(tokens, "TMax", "Temp", "MTavg") or _first_float(summary, "Temperature"), 1)
     temp_exhaust = round(_first_float(tokens, "OTemp", "TAvg", "ITemp"), 1)
@@ -163,12 +247,31 @@ def poll_avalon(miner: dict) -> dict | None:
     fan_pct = round(_first_float(tokens, "FanR", "FanPct"), 1)
     if fan_pct == 0 and fan_rpm > 0:
         fan_pct = round(min(100.0, fan_rpm / 55.0), 1)
-    freq = int(_first_float(tokens, "Freq", "SYSTEMSTATU"))
-    chip_count = int(_first_float(tokens, "CHIPS", "Chips", "ASIC")) or 12
+
+    freq_raw = _first_float(tokens, "Freq", "SYSTEMSTATU")
+    freq = int(freq_raw)
+    chip_count = int(_first_float(tokens, "TA", "CHIPS", "Chips", "ASIC")) or 12
+    core_model = str(tokens.get("Core") or "A3197S").strip()
+
+    fw_raw = str(ver.get("LVERSION") or ver.get("CGMiner") or tokens.get("Ver") or "Nano3S")
+    fw_ver = fw_raw if fw_raw.startswith("v") else f"v{fw_raw}"
+
+    expected_ghs = 6000.0
+    if freq_raw > 0 and chip_count > 0:
+        pll_vals = [int(x) for x in tokens.get("PLL0", "").split() if x.isdigit()]
+        total_cores = sum(pll_vals) if pll_vals else 0
+        if total_cores >= chip_count:
+            expected_ghs = round(freq_raw * total_cores * 8 / 1000.0, 2)
+        elif "A3197S" in core_model.upper() or "NANO3S" in fw_raw.upper():
+            expected_ghs = round(freq_raw * chip_count * 1216 / 1000.0, 2)
+
+    err_pct = _first_float(tokens, "DH", "DHspd") or float(summary.get("Device Hardware%") or 0.0)
+    c_err = [int(x) for x in tokens.get("C_00_01", "").split() if x.lstrip("-").isdigit()]
 
     accepted = int(summary.get("Accepted") or 0)
     rejected = int(summary.get("Rejected") or 0)
-    best_share = _first_float(summary, "Best Share", "BestShare")
+    best_session = _first_float(summary, "Best Share", "BestShare")
+    best_overall = update_best_diff(miner["name"], best_session)
     uptime_sec = int(summary.get("Elapsed") or 0)
 
     active_pool = next((p for p in pools if p.get("Status") == "Alive"), pools[0] if pools else {})
@@ -180,19 +283,15 @@ def poll_avalon(miner: dict) -> dict | None:
         stratum_host, stratum_port = raw_url, 3333
     stratum_diff = int(float(active_pool.get("Diff") or 0))
 
-    fw_ver = ver.get("LVERSION") or ver.get("CGMiner") or "Nano3S"
-    if not str(fw_ver).startswith("v"):
-        fw_ver = f"v{fw_ver}"
-
-    return {
+    payload = {
         "hostname": miner["name"],
         "webURL": build_web_url(miner),
         "deviceModel": "AvalonNano3S",
         "boardVersion": "AvalonNano3S",
-        "ASICModel": "A3197S",
+        "ASICModel": core_model,
         "asicCount": chip_count,
         "hashRate": round(ghs, 2),
-        "expectedHashrate": 6000.0,
+        "expectedHashrate": expected_ghs,
         "power": round(power_w, 1),
         "voltage": vin_mv,
         "current": current_ma,
@@ -205,11 +304,11 @@ def poll_avalon(miner: dict) -> dict | None:
         "overheat_temp": 105,
         "fanrpm": fan_rpm,
         "fanspeed": fan_pct,
-        "bestDiff": fmt_diff(best_share),
-        "bestSessionDiff": fmt_diff(best_share),
+        "bestDiff": fmt_diff(best_overall),
+        "bestSessionDiff": fmt_diff(best_session),
         "sharesAccepted": accepted,
         "sharesRejected": rejected,
-        "errorPercentage": float(summary.get("Device Hardware%") or 0.0),
+        "errorPercentage": round(err_pct, 3),
         "stratumDiff": stratum_diff,
         "stratumURL": stratum_host,
         "stratumPort": stratum_port,
@@ -217,6 +316,9 @@ def poll_avalon(miner: dict) -> dict | None:
         "version": fw_ver,
         "responseTime": rtt_ms,
     }
+    if c_err:
+        payload["hashrateMonitor"] = {"asics": [{"errorCount": cnt} for cnt in c_err]}
+    return payload
 
 
 def _to_mv(val) -> int:
@@ -277,6 +379,14 @@ def poll_thor_v2(miner: dict) -> dict | None:
     raw_ver = str(d_info.get("firmware_version") or "2.0.0").split()[0]
     fw_ver = raw_ver if raw_ver.startswith("v") else f"v{raw_ver}"
 
+    best_session = float(st.get("bestSessionDiff") or 0)
+    best_reported = max(float(st.get("bestDiff") or 0), best_session)
+    best_overall = update_best_diff(miner["name"], best_reported)
+
+    power_w = round(float(st.get("power_consumption") or 0), 1)
+    vin_mv = round(float(st.get("input_voltage") or 0) * 1000)
+    input_ma = round((power_w / (vin_mv / 1000.0)) * 1000) if power_w > 0 and vin_mv > 0 else 0
+
     payload = {
         "hostname": miner["name"],
         "webURL": build_web_url(miner),
@@ -286,9 +396,9 @@ def poll_thor_v2(miner: dict) -> dict | None:
         "asicCount": chips,
         "hashRate": round(ghs, 2),
         "expectedHashrate": exp_ghs,
-        "power": round(float(st.get("power_consumption") or 0), 1),
-        "voltage": round(float(st.get("input_voltage") or 0) * 1000),
-        "current": round(float(st.get("core_current_actual") or 0) * 1000),
+        "power": power_w,
+        "voltage": vin_mv,
+        "current": input_ma,
         "coreVoltage": _to_mv(st.get("coreVoltage")),
         "coreVoltageActual": _to_mv(st.get("core_voltage_actual")),
         "frequency": freq,
@@ -298,8 +408,8 @@ def poll_thor_v2(miner: dict) -> dict | None:
         "overheat_temp": 75,
         "fanrpm": int(st.get("fan_speed_rpm") or 0),
         "fanspeed": round(float(st.get("fan_target_speed") or 0), 1),
-        "bestDiff": fmt_diff(float(st.get("bestDiff") or 0)),
-        "bestSessionDiff": fmt_diff(float(st.get("bestSessionDiff") or 0)),
+        "bestDiff": fmt_diff(best_overall),
+        "bestSessionDiff": fmt_diff(best_session),
         "sharesAccepted": int(st.get("shares_accepted") or 0),
         "sharesRejected": int(st.get("shares_rejected") or 0),
         "sharesRejectedReasons": rej_reasons,
@@ -379,6 +489,7 @@ def get_lan_ip() -> str:
 
 
 if __name__ == "__main__":
+    load_best_diffs()
     threading.Thread(target=poller_loop, daemon=True).start()
     lan_ip = get_lan_ip()
     print("AxeOS Swarm Bridge running. Add these addresses via + Bridge in AxeOS Swarm+:")

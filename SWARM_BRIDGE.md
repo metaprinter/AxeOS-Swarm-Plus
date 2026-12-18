@@ -11,6 +11,9 @@ Swarm table alongside native Bitaxe and NerdQAxe devices.
 >   on your network (such as an old Mac Mini, Linux server, or Raspberry Pi). That
 >   machine must stay powered on and awake—if it sleeps or stops the script, bridged
 >   miners will appear dimmed and marked `(Offline · retrying...)`.
+> * **Minimum Python Version:** Requires **Python 3.7+** (uses only the Python standard
+>   library—zero `pip` packages). Tested on macOS stock `/usr/bin/python3` (`3.9.x`).
+>   If installing Python fresh, use a currently supported release (**Python 3.11+**).
 > * **Command-Line Comfort Required:** Setup involves editing a Python configuration
 >   file and running commands in a terminal.
 > * **Tested Compatibility:** Only tested with **Canaan Avalon Nano 3S** (`AvalonOS` /
@@ -23,15 +26,24 @@ Swarm table alongside native Bitaxe and NerdQAxe devices.
 
 1. A background thread polls each miner in your `MINERS` configuration every 5 seconds
    (`POLL_INTERVAL`).
-   * `"cgminer"` targets are queried over TCP port `4028` (`summary`, `estats`, `pools`,
-     `version`).
+   * `"cgminer"` targets are queried over TCP port `4028` (`summary`, `estats` with
+     `"parameter": "all"` for per-chip telemetry with safe fallback to `estats`/`stats`,
+     `pools`, and `version`).
    * `"thor_v2"` targets are queried over HTTP (`/v2/miner/status`, `/v2/device/info`,
      `/v2/device/status`).
-2. `swarm_bridge.py` normalizes hashrate (`GH/s`), power (`W`), temperatures (`°C`), fan
-   speeds (`RPM` and `%`), share counts, best difficulty, ASIC chip metadata
-   (`AvalonNano3S` / `12x A3197S` and `ThorP2` / `2x BM1373`), and network latency into
-   AxeOS's `/api/system/info` and `/api/system/asic` JSON format.
-3. Each configured miner is served on its own local port (`8001`, `8002`, etc.) with
+2. `swarm_bridge.py` normalizes hashrate (`GH/s`), dynamic expected hashrate
+   (`Freq × total_cores × 8 ÷ 1000` on Nano 3S / `Freq × 13.89` on Thor P2), power
+   (`W`), DC input rail voltage (`mV`) and estimated input current (`mA`), temperatures
+   (`°C`), fan speeds (`RPM` and `%`), share counts, `DH` error % and per-chip
+   `C_00_01` counters (`hashrateMonitor.asics`), ASIC chip metadata (`AvalonNano3S` /
+   `12x A3197S` and `ThorP2` / `2x BM1373`), device dashboard URL (`webURL`), and
+   network latency into AxeOS's `/api/system/info` and `/api/system/asic` JSON format.
+3. Because stock Avalon Nano 3S CGMiner endpoints only expose the current session's
+   `Best Share`, `swarm_bridge.py` persists each miner's all-time high share
+   difficulty locally in **`best_diffs.json`** (atomic writes next to the script) so
+   `bestDiff` survives miner reboots and bridge restarts while `bestSessionDiff` tracks
+   the live run.
+4. Each configured miner is served on its own local port (`8001`, `8002`, etc.) with
    `Access-Control-Allow-Origin: *` headers so any browser on your LAN can fetch
    telemetry directly.
 
@@ -42,8 +54,8 @@ Swarm table alongside native Bitaxe and NerdQAxe devices.
 Before setting up the bridge, make sure you have already added the **AxeOS Swarm+**
 bookmarklet to your browser (see **[Installation in README.md](./README.md#installation)**).
 
-Next, log into your always-on host machine, open a terminal, and confirm **Python 3** is
-installed (no third-party `pip` packages are needed—the script uses only the Python
+Next, log into your always-on host machine, open a terminal, and confirm **Python 3.7+**
+is installed (no third-party `pip` packages are needed—the script uses only the Python
 standard library):
 
 ~~~bash
@@ -93,6 +105,33 @@ MINERS = [
 
 Save and exit (`Ctrl + O`, `Enter`, `Ctrl + X` in `nano`).
 
+### Optional: Pre-Seed All-Time Best Diffs (`best_diffs.json`)
+
+Canaan's Avalon Nano 3S firmware only reports the current session's `Best Share` over
+port `4028` (it resets on reboot). `swarm_bridge.py` automatically creates and updates
+`~/swarm-bridge/best_diffs.json` as new shares come in—so this step is **optional**.
+
+If you already know your historical all-time highs (for example, from Hashlink or a
+previous dashboard), pre-seed `~/swarm-bridge/best_diffs.json` before starting the
+bridge (see **[best_diffs.example.json](./best_diffs.example.json)**). Keys must match
+each miner's exact, case-sensitive `"name"` in `MINERS`, and values accept either raw
+numbers or SI strings (e.g., `"80.71G"`, `"124.95 G"`, `"1.25T"`):
+
+~~~bash
+cat << 'EOF' > ~/swarm-bridge/best_diffs.json
+{
+  "AvalonNano3S-1": "80.71G",
+  "AvalonNano3S-2": "34.18G",
+  "ThorP2": "1.72G"
+}
+EOF
+~~~
+
+Once running, `swarm_bridge.py` only ever raises saved values—it will never overwrite
+a higher record with a lower session diff. Restart the bridge after any manual edit to
+`best_diffs.json`. *(Keep `best_diffs.json` local—it is listed in `.gitignore` so
+personal records are not committed.)*
+
 ---
 
 ## Step 3: Start & Verify the Bridge
@@ -119,8 +158,25 @@ cleanly:
 curl -s http://127.0.0.1:8001/api/system/info | python3 -m json.tool
 ~~~
 
-If you see JSON containing `"hostname"`, `"hashRate"`, `"power"`, and `"temp"`, the
-bridge is working.
+Or check every configured port at once (Python 3.7+ compatible):
+
+~~~bash
+for port in 8001 8002 8003; do
+  echo "=== :$port ==="
+  curl -s "http://127.0.0.1:$port/api/system/info" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+chips = len((d.get("hashrateMonitor") or {}).get("asics") or [])
+h, bd, bs = d.get("hostname"), d.get("bestDiff"), d.get("bestSessionDiff")
+exp, err = d.get("expectedHashrate"), d.get("errorPercentage")
+v, c, u = d.get("voltage"), d.get("current"), d.get("webURL")
+print(f"{h} | best={bd} / sess={bs} | exp={exp} GH/s | err={err}% ({chips} chips) | rail={v}mV @ {c}mA | url={u}")
+'
+done
+~~~
+
+If you see JSON containing `"hostname"`, `"webURL"`, `"bestDiff"`, `"bestSessionDiff"`,
+`"expectedHashrate"`, `"hashRate"`, `"power"`, and `"temp"`, the bridge is working.
 
 ---
 
@@ -131,10 +187,13 @@ bridge is working.
 2. Click `+ Bridge` in the top-right command bar near **Show Controls**.
 3. Paste one or more comma-separated `host-ip:port` addresses printed in Step 3 (for
    example, `192.168.1.50:8001, 192.168.1.50:8002, 192.168.1.50:8003`) and click **OK**.
-4. Bridged rows appear in the table with right-aligned status dots, fold into the top
-   summary cards and Best/Worst pills, add their ASIC chip types to the footer legend,
-   and sort alongside native AxeOS miners. Click the `✕` next to a bridged address at
-   any time to remove it.
+4. Bridged rows appear in the table with right-aligned status dots, link directly to
+   each miner's LAN dashboard (`webURL`, or render as plain text if `"url": ""`),
+   stack persistent all-time `bestDiff` above live `bestSessionDiff`, display per-chip
+   ASIC error counts on hover (`err %`), show dynamic `% exp` and accurate DC input
+   rail readings (`Efficiency & Tuning` tooltip), fold into the top summary cards and
+   Best/Worst pills, add their ASIC chip types to the footer legend, and sort alongside
+   native AxeOS miners. Click the `✕` next to a bridged address at any time to remove it.
 5. If the bridge stops, offline bridged rows automatically dim across every column,
    show `(Offline · retrying...)`, drop out of live fleet totals, and fast-retry every
    3.5 seconds in the background so they snap back immediately once the bridge returns.
@@ -174,7 +233,7 @@ pgrep -fl swarm_bridge.py && curl -s http://127.0.0.1:8001/api/system/info
 
 4. **Managing the service later:**
    * Stop: `launchctl bootout gui/$(id -u)/com.local.swarm-bridge`
-   * Start / reload after editing `swarm_bridge.py`:
+   * Start / reload after editing `swarm_bridge.py` or `best_diffs.json`:
      `launchctl bootout gui/$(id -u)/com.local.swarm-bridge 2>/dev/null; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.local.swarm-bridge.plist`
 
 #### Optional Tip: One-Click macOS Menu Bar Controller (`SwarmBridgeMenu.app`)
@@ -475,7 +534,7 @@ sudo systemctl enable --now swarm-bridge.service
 
 2. **Verify & manage the service later:**
    * Verify it is active: `sudo systemctl status swarm-bridge.service`
-   * Restart after editing `swarm_bridge.py`:
+   * Restart after editing `swarm_bridge.py` or `best_diffs.json`:
      `sudo systemctl restart swarm-bridge.service`
 
 ---
@@ -485,6 +544,14 @@ sudo systemctl enable --now swarm-bridge.service
 * **`{"error":"miner offline"}` (HTTP 503):** The bridge is running, but it cannot reach
   the miner's LAN IP or API port (`4028` for AvalonOS, `80` for THOR OS v2). Confirm
   the miner is powered on, on the same subnet, and at the IP configured in `MINERS`.
+* **Manual edits to `best_diffs.json` aren't showing up:** Confirm the JSON key
+  matches the miner's exact `"name"` in `MINERS` (case-sensitive), validate syntax with
+  `python3 -m json.tool ~/swarm-bridge/best_diffs.json`, and restart the bridge so it
+  reloads the file.
+* **`SyntaxError` with backslashes inside f-strings on macOS:** Stock `/usr/bin/python3`
+  is typically Python `3.9.x` (prior to PEP 701 in Python `3.12`), so one-liner shell
+  commands shouldn't place `\"` inside `{...}` f-string expressions. `swarm_bridge.py`
+  itself is Python `3.7+` safe.
 * **`curl` works on `127.0.0.1`, but another computer cannot connect:** Check your
   bridge host's firewall settings (on macOS, **System Settings → Network → Firewall**—allow
   incoming connections for `python3` or disable stealth blocking on your local LAN).

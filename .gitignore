@@ -1,0 +1,11 @@
+# Local bridge records & backups
+best_diffs.json
+best_diffs.json.tmp
+*.bak
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# macOS / editor noise
+.DS_Store
